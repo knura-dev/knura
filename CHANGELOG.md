@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The knurgn-matter container image now runs on Node.js 24 (was 22, which reaches end of life on
+  April 30, 2027). The knura-resolver README now says Node.js 24.x and explains how to move an
+  existing function to a newer runtime.
 - **Themes in the dashboard**: Settings has a new Appearance section. Pick an everyday theme
   (Default, Midnight for true black, Mono with no glow, or Your color with six accents), and turn
   on **Holiday themes by date** (on by default) to get Valentine's Day, 4th of July, Halloween,
