@@ -136,7 +136,7 @@ us-east-1**, and stay in it.
 1. Build the upload on your computer: `cd knura-resolver && npm run package`. This makes
    `knura-resolver.zip`.
 2. Open **Lambda**, **Create function**, **Author from scratch**.
-   - Function name `knura-resolver`, runtime **Node.js 22.x**, architecture **arm64**.
+   - Function name `knura-resolver`, runtime **Node.js 24.x**, architecture **arm64**.
    - Leave **Create a new role with basic Lambda permissions** selected. **Create function**.
 3. In **Code**, **Upload from**, **.zip file**, choose `knura-resolver.zip`, **Save**.
 4. Still in **Code**, scroll to **Runtime settings**, **Edit**, set Handler to
@@ -200,6 +200,12 @@ us-east-1**, and stay in it.
 ### Updating
 
 `npm run package`, then in Lambda **Code**, **Upload from**, **.zip file** again.
+
+**Moving to a newer Node.js.** AWS retires each Node.js runtime on a schedule (Node.js 22.x on
+May 30, 2027). To move an existing function: Lambda, `knura-resolver`, **Code**, **Runtime
+settings**, **Edit**, pick the newer **Node.js** runtime, **Save**. No new upload is needed. Then
+tap a tag and run `knurctl resolver check`. If something is wrong, pick the old runtime again the
+same way.
 
 ### Cost
 
