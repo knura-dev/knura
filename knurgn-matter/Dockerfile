@@ -5,7 +5,7 @@
 # Only package*.json and src/ go into the image (see .dockerignore): no settings, secret or
 # Matter storage from your computer. The Helm chart runs it next to knurd in the same pod,
 # because knurgN only sends taps to a bridge on 127.0.0.1.
-ARG NODE_IMAGE=node:22-alpine
+ARG NODE_IMAGE=node:24-alpine
 FROM ${NODE_IMAGE}
 
 WORKDIR /opt/knurgn-matter
