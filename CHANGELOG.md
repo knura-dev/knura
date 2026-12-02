@@ -2,11 +2,21 @@
 
 ## Unreleased
 
+- **New dashboard look**: the dashboard now matches the new setup page, with flat panels, a
+  labeled sidebar (a menu on phones) and the Inter and JetBrains Mono fonts bundled in knurd.
+  Home shows four numbers with the change since the period before, taps per day with stopped taps
+  in red, recent taps and the health checks. Tags and Taps are tables with search, sorting,
+  filters and pages; click a tap to see its details in a side panel. The time range (today, 7, 14
+  or 30 days) sits in the top bar. Logs are easier to read and follow new lines by default.
+  Settings can match light or dark to your device and has **Run the setup wizard again**.
+  Questions like "Remove this phone?" are now asked in the page instead of a browser pop-up, and
+  Ctrl+K (⌘K on a Mac) jumps to any page, tag or common task.
+
 - The knurgn-matter container image now runs on Node.js 24 (was 22, which reaches end of life on
   April 30, 2027). The knura-resolver README now says Node.js 24.x and explains how to move an
   existing function to a newer runtime.
 - **Themes in the dashboard**: Settings has a new Appearance section. Pick an everyday theme
-  (Default, Midnight for true black, Mono with no glow, or Your color with six accents), and turn
+  (Default, Midnight for true black, Mono in plain grey, or Your color with six accents), and turn
   on **Holiday themes by date** (on by default) to get Valentine's Day, 4th of July, Halloween,
   Thanksgiving, Christmas and New Year's looks automatically in their date windows. A holiday can
   also be picked to keep it on all year. Saved on each browser, like light and dark. Status colors
