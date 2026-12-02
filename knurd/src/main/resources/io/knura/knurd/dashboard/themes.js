@@ -17,7 +17,7 @@ const HOLIDAYS = [
 const LOOKS = [
   { id: 'default', name: 'Default', note: 'Dark and orange' },
   { id: 'midnight', name: 'Midnight', note: 'True black, always dark' },
-  { id: 'mono', name: 'Mono', note: 'No glow, solid cards' },
+  { id: 'mono', name: 'Mono', note: 'Plain grey, no tint' },
   { id: 'custom', name: 'Your color', note: 'Pick the accent' }
 ];
 const ACCENTS = [['orange', 'Orange', '#F28C3A'], ['gold', 'Gold', '#F2C14E'], ['pink', 'Pink', '#FF7EB6'], ['violet', 'Violet', '#A98BFF'], ['blue', 'Blue', '#5B9CFF'], ['ice', 'Ice', '#6CCFF6']];
