@@ -431,7 +431,7 @@ class SetupApiTest {
     @Test
     void theSetupPageIsServedWithoutSignInAndWithAStrictPolicy() throws Exception {
         for (String path : new String[] {"/", "/dashboard/app.js", "/dashboard/app.css", "/dashboard/themes.js", "/dashboard/themes.css", "/setup", "/setup/app.js", "/setup/app.css",
-                "/setup/words.js", "/setup/icon.svg"}) {
+                "/setup/words.js", "/setup/icon.svg", "/fonts/fonts.css", "/fonts/inter-latin-400-normal.woff2", "/fonts/jetbrains-mono-latin-500-normal.woff2"}) {
             HttpResponse<String> r = http.send(HttpRequest.newBuilder(uri(path)).build(), HttpResponse.BodyHandlers.ofString());
             assertEquals(200, r.statusCode(), path);
             assertEquals(SetupPage.CSP, r.headers().firstValue("Content-Security-Policy").orElseThrow(), path);

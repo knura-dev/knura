@@ -6,12 +6,14 @@
 <meta name="referrer" content="no-referrer">
 <title>Knura setup</title>
 <link rel="icon" href="/setup/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
 <link rel="stylesheet" href="/setup/app.css">
 </head>
 <body>
-<div class="bgfx" aria-hidden="true"></div>
-<main id="app" class="app"><p class="muted">Loading…</p></main>
+<main id="app"></main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="dialog"></div>
 <noscript><p style="padding:24px">The Knura setup page needs JavaScript. Everything it does can also be done with knurctl.</p></noscript>
 <script src="/setup/words.js"></script>
 <script src="/setup/app.js"></script>
