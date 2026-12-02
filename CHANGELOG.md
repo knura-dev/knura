@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **New look for the setup page** (`/setup`): the same calm, flat style as the redesigned
+  dashboards, with a step list on the left, one step per page and a Back/Continue bar that stays in
+  view. Inter and JetBrains Mono now ship inside knurd (served at `/fonts/`), so the page uses them
+  even with no internet; before, it fell back to the system font. Sign out, Make a new recovery kit
+  and Make a new webhook id now ask inside the page instead of a browser pop-up, the current step
+  no longer looks greyed out, and a sun/moon button switches light or dark (shared with the
+  dashboard).
 - The knurgn-matter container image now runs on Node.js 24 (was 22, which reaches end of life on
   April 30, 2027). The knura-resolver README now says Node.js 24.x and explains how to move an
   existing function to a newer runtime.

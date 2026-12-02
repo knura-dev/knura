@@ -10,8 +10,9 @@ import java.util.Map;
 /**
  * The web pages knurd serves on the admin listener: the setup wizard at {@code /setup} and the
  * dashboard at {@code /}. Each is one HTML page, its stylesheet and its script, all inside knurd's
- * jar. Nothing is loaded from the internet, so the pages work with no connection and can't be
- * changed by anyone else's server. The files hold no settings; the pages read and change those
+ * jar, plus the Inter and JetBrains Mono fonts (SIL Open Font License, see {@code fonts/}).
+ * Nothing is loaded from the internet, so the pages work with no connection and can't be changed
+ * by anyone else's server. The files hold no settings; the pages read and change those
  * through the admin API once you sign in.
  */
 final class SetupPage {
@@ -29,8 +30,14 @@ final class SetupPage {
             Map.entry("/setup/app.css", "setup/app.css"),
             Map.entry("/setup/app.js", "setup/app.js"),
             Map.entry("/setup/words.js", "setup/words.js"),
-            Map.entry("/setup/icon.svg", "setup/icon.svg"));
-    static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline';"
+            Map.entry("/setup/icon.svg", "setup/icon.svg"),
+            Map.entry("/fonts/fonts.css", "fonts/fonts.css"),
+            Map.entry("/fonts/inter-latin-400-normal.woff2", "fonts/inter-latin-400-normal.woff2"),
+            Map.entry("/fonts/inter-latin-500-normal.woff2", "fonts/inter-latin-500-normal.woff2"),
+            Map.entry("/fonts/inter-latin-600-normal.woff2", "fonts/inter-latin-600-normal.woff2"),
+            Map.entry("/fonts/jetbrains-mono-latin-400-normal.woff2", "fonts/jetbrains-mono-latin-400-normal.woff2"),
+            Map.entry("/fonts/jetbrains-mono-latin-500-normal.woff2", "fonts/jetbrains-mono-latin-500-normal.woff2"));
+    static final String CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self';"
             + " img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none';"
             + " form-action 'none'";
 
@@ -75,6 +82,9 @@ final class SetupPage {
         }
         if (name.endsWith(".css")) {
             return "text/css; charset=utf-8";
+        }
+        if (name.endsWith(".woff2")) {
+            return "font/woff2";
         }
         if (name.endsWith(".svg")) {
             return "image/svg+xml";

@@ -52,6 +52,7 @@ P.ha = 'M12 3L3 11v10h18V11zM12 21v-6M12 15l-3-3M12 15l3-2.5';
 P.restore = 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 8v4l3 2';
 P.cloud = 'M7 18a4.5 4.5 0 0 1-.6-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5z';
 P.terminal = 'M4 5h16v14H4zM8 10l2 2-2 2M12 14h4';
+P.book = 'M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4zM20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z';
 
 const ico = (n, s = 20, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${P[n] || P.info}"/></svg>`;
 const MARK = (s = 30, anim = false) => `<svg class="${anim ? 'mk' : ''}" width="${s}" height="${s}" viewBox="0 0 32 32" role="img" aria-label="Knura"><rect x="2" y="2" width="28" height="28" rx="8" fill="none" stroke="var(--accent)" stroke-width="2.2"/><rect x="8.5" y="8.5" width="15" height="15" rx="4.5" fill="none" stroke="var(--accent)" stroke-width="2"/><rect x="12.75" y="12.75" width="6.5" height="6.5" rx="1.8" fill="var(--fg)"/></svg>`;
@@ -78,7 +79,7 @@ const store = {
 function an(key, cls = 'rise') { if (seen.has(key)) return ''; seen.add(key); return ' ' + cls; }
 function later(fn, ms) { const t = setTimeout(fn, ms); timers.push(t); return t; }
 function clearTimers() { timers.forEach(clearTimeout); timers = []; }
-function toast(t) { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 3000); }
+function toast(t) { const el = document.getElementById('toast'); el.innerHTML = ico('check', 14, 2.4) + esc(t); el.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 3000); }
 
 // ---------- API ----------
 async function api(method, path, body) {
@@ -91,7 +92,7 @@ async function api(method, path, body) {
   if (r.status === 401 && typeof S.screen === 'number' && path !== '/v1/session' && path !== '/v1/password') { S.screen = 'signin'; render(); }
   return { ok: r.ok, status: r.status, json, res: r };
 }
-const why = r => (r.json && r.json.detail) ? r.json.detail.charAt(0).toUpperCase() + r.json.detail.slice(1) + '.' : 'Something went wrong (' + r.status + ').';
+const why = r => (r.json && r.json.detail) ? (r.json.detail.charAt(0).toUpperCase() + r.json.detail.slice(1)).replace(/[.!?]*$/, '.') : 'Something went wrong (' + r.status + ').';
 
 async function download(path, body, fallbackName) {
   const r = await api('POST', path, body);
@@ -123,39 +124,54 @@ function pick6() {
 const backupDone = () => S.status && S.status.backup && S.status.backup.file && S.status.backup.sheet;
 const day = iso => iso ? new Date(iso).toLocaleDateString() : '';
 
+// The page shares the dashboard's light or dark choice (same address, so the same browser storage).
+const curTheme = () => document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+function setTheme(t) { document.documentElement.dataset.theme = t; try { localStorage.setItem('knura.dashboard.theme', t); } catch (e) { /* private window */ } }
+try { const t = localStorage.getItem('knura.dashboard.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) { /* private window */ }
+
+// An in-page question instead of the browser's confirm() box. onOk runs only when the person presses the main button.
+function ask(title, body, okLabel, onOk) {
+  const box = document.getElementById('dialog');
+  box.innerHTML = `<div class="scrim" data-close="1"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgt"><div class="b"><h3 id="dlgt">${esc(title)}</h3><p class="small fg2">${esc(body)}</p></div><div class="f"><button class="btn" data-close="1">Cancel</button><button class="btn primary" id="dlgok">${esc(okLabel)}</button></div></div></div>`;
+  const back = document.activeElement;
+  const close = () => { box.innerHTML = ''; if (back && back.focus) back.focus(); };
+  box.querySelectorAll('[data-close]').forEach(el => el.addEventListener('click', e => { if (e.target === el) close(); }));
+  document.getElementById('dlgok').onclick = () => { box.innerHTML = ''; onOk(); };
+  document.getElementById('dlgok').focus();
+}
+
 // ---------- screens ----------
 function opt(field, val, icon, title, sub, badge) {
   const on = S[field] === val;
-  return `<button class="opt" data-set="${field}" data-val="${val}" aria-pressed="${on}"><div class="tile${on ? '' : ' plain'}">${ico(icon, 22)}</div><div class="txt"><b>${title}${badge ? ` <span class="pill acc">${badge}</span>` : ''}</b><span>${sub}</span></div></button>`;
+  return `<button class="opt" role="radio" data-set="${field}" data-val="${val}" aria-checked="${on}"><span class="ic">${ico(icon, 16)}</span><span class="t"><b>${title}${badge ? ` <span class="pill">${badge}</span>` : ''}</b><span class="d">${sub}</span></span><span class="radio"></span></button>`;
 }
+const head = (n, title, lead) => `<div><div class="kick">Step ${n} of 7</div><h1>${title}</h1><p class="lead">${lead}</p></div>`;
 const errLine = () => S.err ? `<p class="err" role="alert">${esc(S.err)}</p>` : '';
 
 function hello() {
-  return `<div class="hello g${an('hello', 'enter')}">
-  <div class="mk">${MARK(54, true)}</div>
-  <div class="head"><div class="kick">Knura on this computer</div><h1>Let’s set up Knura</h1><p>Knura checks every tap on your tags and makes things happen at home. This takes about 20 minutes, and you can stop and come back at any time.</p></div>
-  <div class="opts">
+  return `<div class="center"><div class="card panel${an('hello', 'enter')}">
+  <div>${MARK(32)}</div>
+  <div><div class="kick">Knura on this computer</div><h1>Let’s set up Knura</h1><p class="lead">Knura checks every tap on your tags and makes things happen at home. This takes about 20 minutes, and you can stop and come back at any time.</p></div>
+  <div class="stack" role="radiogroup" aria-label="How do you want to start?">
     ${opt('start', 'new', 'tag', 'Set up a new Knura', 'Start fresh with new tags.', 'Most people')}
     ${opt('start', 'restore', 'restore', 'Restore from a recovery kit', 'On a new computer, or after a crash.')}
     ${opt('start', 'hosted', 'cloud', 'I’d rather not keep a computer on', 'A hosted account checks taps for you.')}
   </div>
-  ${S.start === 'restore' ? `<div class="note${an('rest')}">${ico('terminal', 18)}<div>Restoring from this page is coming soon. For now, stop Knura, then in an empty folder run <code>knurctl backup restore FILE</code> with your backup file, or <code>knurctl backup restore --sheet</code> with your recovery sheet. <a href="${DOCS}/home/keys-backup" target="_blank" rel="noopener">How to restore</a></div></div>` : ''}
-  ${S.start === 'hosted' ? `<div class="note${an('host')}">${ico('cloud', 18)}<div>A hosted account needs no computer at home. <a href="${DOCS}/start-here/at-home-or-hosted" target="_blank" rel="noopener">At home or hosted?</a></div></div>` : ''}
-  <button class="btn primary" data-act="begin" style="align-self:flex-start" ${S.start === 'new' ? '' : 'disabled'}>Get started ${ico('next', 18, 2)}</button>
-</div>`;
+  ${S.start === 'restore' ? `<div class="note${an('rest')}">${ico('terminal', 16)}<div>Restoring from this page is coming soon. For now, stop Knura, then in an empty folder run <code>knurctl backup restore FILE</code> with your backup file, or <code>knurctl backup restore --sheet</code> with your recovery sheet. <a href="${DOCS}/home/keys-backup" target="_blank" rel="noopener">How to restore</a></div></div>` : ''}
+  ${S.start === 'hosted' ? `<div class="note${an('host')}">${ico('cloud', 16)}<div>A hosted account needs no computer at home. <a href="${DOCS}/start-here/at-home-or-hosted" target="_blank" rel="noopener">At home or hosted?</a></div></div>` : ''}
+  <div class="row"><button class="btn primary lg" data-act="begin" ${S.start === 'new' ? '' : 'disabled'}>Get started ${ico('next', 16, 2)}</button></div>
+</div></div>`;
 }
 
 function signin() {
-  return `<div class="hello g signin${an('signin', 'enter')}">
-  <div class="mk">${MARK(46, true)}</div>
-  <div class="head"><h1>Sign in to Knura</h1><p>Use the password you made when you set Knura up.</p></div>
-  <form id="signinForm" class="opts" novalidate>
-    <div><label class="fl" for="spw">Password</label><input id="spw" class="in" type="password" data-in="pw" autocomplete="current-password" autofocus></div>
-    ${errLine()}
-    <button class="btn primary" type="submit" style="align-self:flex-start" ${S.busy ? 'disabled' : ''}>Sign in</button>
-  </form>
+  return `<div class="center"><form id="signinForm" class="card panel${an('signin', 'enter')}" novalidate>
+  <div>${MARK(32)}</div>
+  <div><h1>Sign in to Knura</h1><p class="lead">Use the password you made when you set Knura up.</p></div>
+  <div><label class="fl" for="spw">Password</label><input id="spw" class="in" type="password" data-in="pw" autocomplete="current-password" autofocus></div>
+  ${errLine()}
+  <div class="row"><button class="btn primary lg" type="submit" ${S.busy ? 'disabled' : ''}>${S.busy ? '<span class="spin"></span> ' : ''}Sign in</button></div>
   <p class="small muted">Forgot it? On the Knura computer, delete <code>knurd-admin-password</code> from the settings folder and open this page there to make a new one.</p>
-</div>`;
+</form></div>`;
 }
 
 function strength(p) {
@@ -169,64 +185,53 @@ function strength(p) {
 function s1() {
   const needPw = !S.session.passwordSet, st = strength(S.pw);
   return `
-<div class="head"><div class="kick">Step 1 of 7</div><h1>${needPw ? 'Name your Knura and protect this page' : 'Name your Knura'}</h1><p>The name shows in the Knura app on your phone.${needPw ? ' The password stops anyone else on your Wi-Fi from changing your settings.' : ''}</p></div>
-<div><label class="fl" for="name">Name</label><input id="name" class="in" data-in="name" value="${esc(S.name)}" maxlength="40" autocomplete="off"><p class="small muted" style="margin-top:6px">Like “Our house” or “Lake cabin”.</p></div>
-${needPw ? `<div class="grid2">
+${head(1, needPw ? 'Name your Knura and protect this page' : 'Name your Knura', 'The name shows in the Knura app on your phone.' + (needPw ? ' The password stops anyone else on your Wi-Fi from changing your settings.' : ''))}
+<div class="panel pb stack">
+<div><label class="fl" for="name">Name</label><input id="name" class="in" data-in="name" value="${esc(S.name)}" maxlength="40" autocomplete="off"><p class="help">Like “Our house” or “Lake cabin”.</p></div>
+${needPw ? `<div class="g2">
   <div><label class="fl" for="pw">Password for this page</label><input id="pw" class="in" type="${S.showpw ? 'text' : 'password'}" data-in="pw" value="${esc(S.pw)}" autocomplete="new-password">
-    <div class="meter"><div id="pwm" style="width:${st.w}%;background:${st.c}"></div></div><p id="pwt" class="small muted" style="margin-top:6px">${st.t}</p></div>
-  <div><label class="fl" for="pw2">Type it again</label><input id="pw2" class="in" type="${S.showpw ? 'text' : 'password'}" data-in="pw2" value="${esc(S.pw2)}" autocomplete="new-password"><p id="pw2t" class="small muted" style="margin-top:6px">${S.pw2 ? (S.pw === S.pw2 ? 'Matches' : 'Doesn’t match yet') : '&nbsp;'}</p></div>
+    <div class="meter"><div id="pwm" style="width:${st.w}%;background:${st.c}"></div></div><p id="pwt" class="help">${st.t}</p></div>
+  <div><label class="fl" for="pw2">Type it again</label><input id="pw2" class="in" type="${S.showpw ? 'text' : 'password'}" data-in="pw2" value="${esc(S.pw2)}" autocomplete="new-password"><p id="pw2t" class="help" style="margin-top:18px">${S.pw2 ? (S.pw === S.pw2 ? 'Matches.' : 'Doesn’t match yet.') : '&nbsp;'}</p></div>
 </div>
-<button class="btn sm ghost" data-act="showpw" style="align-self:flex-start">${ico(S.showpw ? 'eyeoff' : 'eye', 16)} ${S.showpw ? 'Hide' : 'Show'} password</button>` : ''}
+<div><button class="btn ghost" data-act="showpw" style="margin-left:-12px">${ico(S.showpw ? 'eyeoff' : 'eye', 16)} ${S.showpw ? 'Hide' : 'Show'} password</button></div>` : ''}
 ${needPw && S.session.needsSetupCode ? (S.session.setupCodeWaiting ? `<div><label class="fl" for="scode">Setup code</label><input id="scode" class="in mono" data-in="scode" value="${esc(S.scode)}" maxlength="20" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH-JKMN">
-  <p class="small muted" style="margin-top:6px">You’re setting Knura up from another device, so it needs the setup code. It’s in Knura’s log, and in the file <code>knurd-setup-code</code> in Knura’s settings folder. On a Raspberry Pi: <code>sudo cat /var/lib/knura/knurd-setup-code</code></p></div>`
-  : `<div class="note warn">${ico('warn', 18)}<div><b>Set the password on the Knura computer itself.</b> Open <code>http://127.0.0.1:8425/setup</code> there. Or restart Knura to get a setup code in its log.</div></div>`) : ''}
-${errLine()}`;
+  <p class="help">You’re setting Knura up from another device, so it needs the setup code. It’s in Knura’s log, and in the file <code>knurd-setup-code</code> in Knura’s settings folder. On a Raspberry Pi: <code>sudo cat /var/lib/knura/knurd-setup-code</code></p></div>`
+  : `<div class="note warn">${ico('warn', 16)}<div><b>Set the password on the Knura computer itself.</b> Open <code>http://127.0.0.1:8425/setup</code> there. Or restart Knura to get a setup code in its log.</div></div>`) : ''}
+${errLine()}
+</div>`;
 }
 
 function s2() {
   const prior = S.priorKit && !S.redoBackup;
   if (prior) return `
-<div class="head"><div class="kick">Step 2 of 7</div><h1>Your recovery kit</h1><p>Every tag is locked with a key that only this Knura has. You already have a copy of it.</p></div>
-<div class="note ok${an('prior')}">${ico('check', 18, 2.2)}<div><b>Backed up.</b> Backup file made ${esc(day(S.status.backup.file))}, recovery sheet made ${esc(day(S.status.backup.sheet))}. Keep them somewhere other than this computer.</div></div>
-<button class="btn sm" data-act="redo" style="align-self:flex-start">${ico('reset', 15)} Make a new kit</button>`;
+${head(2, 'Your recovery kit', 'Every tag is locked with a key that only this Knura has. You already have a copy of it.')}
+<div class="panel list${an('prior')}"><div><span class="st ok">${ico('check', 12, 3)}</span><span class="t"><b>Backed up</b><span>Backup file made ${esc(day(S.status.backup.file))}, recovery sheet made ${esc(day(S.status.backup.sheet))}. Keep them somewhere other than this computer.</span></span><button class="btn" data-act="redo">${ico('reset', 14)} Make a new kit</button></div></div>`;
   const ok2 = S.c2.trim().toLowerCase() === S.words[1], ok5 = S.c5.trim().toLowerCase() === S.words[4];
   return `
-<div class="head"><div class="kick">Step 2 of 7</div><h1>Save your recovery kit</h1><p>Every tag is locked with a key that only this Knura has. If this computer breaks and there’s no copy, your tags can’t be used again. This kit is that copy.</p></div>
-<div class="keyart${an('k2')}"><div class="kbox">${ico('key', 28, 2)}</div><div><b>Your master key is ready</b><p class="small muted">It never leaves this computer except inside your locked backup and on the sheet you print.</p></div></div>
-<div style="display:flex;flex-direction:column;gap:12px">
-  <div class="row" style="justify-content:space-between;flex-wrap:wrap"><h2 style="font-size:17px;font-weight:600">1. Your passphrase</h2>
-    <button class="btn sm" data-act="newwords" ${S.fileDone ? 'disabled' : ''}>${ico('reset', 15)} New words</button></div>
-  <p class="small muted">It locks the backup file. Write these six words on paper now, in order. You’ll need them to restore.</p>
-  <div class="words">${S.words.map((w, i) => `<div class="word${an('w' + S.words.join() + i, 'flip')}" style="animation-delay:${i * 90}ms"><i>${i + 1}</i>${esc(w)}</div>`).join('')}</div>
-</div>
-<div style="display:flex;flex-direction:column;gap:12px">
-  <h2 style="font-size:17px;font-weight:600">2. Keep two copies somewhere else</h2>
-  <div class="grid2">
-    <div class="sub save">
-      <div class="row"><div class="tile${S.fileDone ? ' ok' : ''}">${ico(S.fileDone ? 'check' : 'download', 22)}</div><div><b>Backup file</b><p class="small muted">Locked with your passphrase.</p></div></div>
-      ${S.fileDone ? `<p class="small${an('fdone')}"><span class="pill ok">${ico('check', 13, 2.4)} Downloaded</span> <span class="mono muted">${esc(S.fileDone)}</span></p><p class="small muted">Copy it to a USB stick or to Google Drive or iCloud, not only this computer.</p>`
-      : `<button class="btn sm primary" data-act="savefile" ${S.busy ? 'disabled' : ''}>${S.busy === 'file' ? '<span class="spin"></span> Locking…' : ico('download', 16) + ' Download backup'}</button>`}
-    </div>
-    <div class="sub save">
-      <div class="row"><div class="tile${S.sheetDone ? ' ok' : ''}">${ico(S.sheetDone ? 'check' : 'file', 22)}</div><div><b>Recovery sheet</b><p class="small muted">One page to print and keep with important papers.</p></div></div>
-      ${S.sheetDone ? `<p class="small${an('sdone')}"><span class="pill ok">${ico('check', 13, 2.4)} Downloaded</span> <span class="muted">Open it, print it, then delete the file.</span></p>`
-      : `<button class="btn sm" data-act="sheet" ${S.busy ? 'disabled' : ''}>${ico('file', 16)} Download recovery sheet</button>`}
-    </div>
-  </div>
-</div>
-<div style="display:flex;flex-direction:column;gap:12px">
-  <h2 style="font-size:17px;font-weight:600">3. Check you wrote them down</h2>
-  <p class="small muted">Look at your paper, not the screen.</p>
-  <div class="confirm">
-    <div><label class="fl" for="c2">Word 2</label><input id="c2" class="in${ok2 ? ' okk' : ''}" data-in="c2" value="${esc(S.c2)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-    <div><label class="fl" for="c5">Word 5</label><input id="c5" class="in${ok5 ? ' okk' : ''}" data-in="c5" value="${esc(S.c5)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
-  </div>
-</div>
+${head(2, 'Save your recovery kit', 'Every tag is locked with a key that only this Knura has. If this computer breaks and there’s no copy, your tags can’t be used again. This kit is that copy.')}
+<div class="note">${ico('key', 16)}<div><b>Your master key is ready.</b> It never leaves this computer except inside your locked backup and on the sheet you print.</div></div>
+<div class="panel"><div class="ph"><h2 style="flex:1">1. Write down your passphrase</h2><button class="btn" data-act="newwords" ${S.fileDone ? 'disabled' : ''}>${ico('reset', 14)} New words</button></div>
+  <div class="pb stack"><p class="small muted">It locks the backup file. Write these six words on paper now, in order. You’ll need them to restore.</p>
+  <div class="words">${S.words.map((w, i) => `<div class="word"><i>${i + 1}</i>${esc(w)}</div>`).join('')}</div></div></div>
+<div class="panel"><div class="ph"><h2>2. Keep two copies somewhere else</h2></div>
+  <div class="copy2">
+    <div><div><b style="font-weight:500">Backup file</b><p class="small muted">Locked with your passphrase. Copy it to a USB stick or to Google Drive or iCloud, not only this computer.</p></div>
+      ${S.fileDone ? `<div class="done-line${an('fdone')}">${ico('check', 14, 2.4)} Downloaded <span class="mono muted s12">${esc(S.fileDone)}</span></div>`
+      : `<button class="btn primary" data-act="savefile" ${S.busy ? 'disabled' : ''}>${S.busy === 'file' ? '<span class="spin"></span> Locking…' : ico('download', 14) + ' Download backup'}</button>`}</div>
+    <div><div><b style="font-weight:500">Recovery sheet</b><p class="small muted">One page to print and keep with important papers.</p></div>
+      ${S.sheetDone ? `<div class="done-line${an('sdone')}">${ico('check', 14, 2.4)} Downloaded. Open it, print it, then delete the file.</div>`
+      : `<button class="btn" data-act="sheet" ${S.busy ? 'disabled' : ''}>${S.busy === 'sheet' ? '<span class="spin"></span>' : ico('file', 14)} Download recovery sheet</button>`}</div>
+  </div></div>
+<div class="panel"><div class="ph"><h2 style="flex:1">3. Check you wrote them down</h2><span class="small muted">Look at your paper, not the screen.</span></div>
+  <div class="pb g2">
+    <div><label class="fl" for="c2">Word 2</label><input id="c2" class="in mono${ok2 ? ' okk' : ''}" data-in="c2" value="${esc(S.c2)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+    <div><label class="fl" for="c5">Word 5</label><input id="c5" class="in mono${ok5 ? ' okk' : ''}" data-in="c5" value="${esc(S.c5)}" autocomplete="off" autocapitalize="off" spellcheck="false"></div>
+  </div></div>
 ${errLine()}`;
 }
 
 function tsRow(done, busy, title, sub, doneTxt, action) {
-  return `<div class="chk"><div class="state${done ? ' ok' : ''}">${done ? ico('check', 15, 2.6) : busy ? '<div class="spin" style="width:16px;height:16px"></div>' : ''}</div><div class="txt"><b>${title}</b><span>${done ? doneTxt : sub}</span></div>${done ? '' : action}</div>`;
+  return `<div><span class="st${done ? ' ok' : ''}">${done ? ico('check', 12, 3) : busy ? '<span class="spin" style="width:12px;height:12px"></span>' : ''}</span><span class="t"><b>${title}</b><span>${done ? doneTxt : sub}</span></span>${done ? '' : action}</div>`;
 }
 function s3() {
   const r = S.reach, live = r && r.reachable, t = S.ts;
@@ -234,59 +239,56 @@ function s3() {
   const saved = S.settings && S.settings.publicUrl;
   let tsBlock = '';
   if (S.reachMode === 'ts') {
-    if (!t) tsBlock = `<div class="row"><div class="spin"></div><span class="muted">Looking for Tailscale…</span></div>`;
+    if (!t) tsBlock = `<div class="row small muted"><span class="spin"></span>Looking for Tailscale…</div>`;
     else {
       const signAct = t.loginUrl && /^https:\/\/login\.tailscale\.com\//.test(t.loginUrl)
-        ? `<a class="btn sm primary" href="${esc(t.loginUrl)}" target="_blank" rel="noopener">Sign in</a>`
+        ? `<a class="btn primary" href="${esc(t.loginUrl)}" target="_blank" rel="noopener">Sign in</a>`
         : `<span class="small muted">Open the Tailscale app and sign in</span>`;
       const fix = S.funnelFix;
-      tsBlock = `<div class="sub" style="padding:6px 16px">
-  ${tsRow(installed, false, 'Install Tailscale', 'Download it, open it, and come back here. This page notices by itself.', 'Found Tailscale on this computer.', `<a class="btn sm primary" href="https://tailscale.com/download" target="_blank" rel="noopener">${ico('download', 15)} Download</a>`)}
-  ${tsRow(signed, false, 'Sign in to Tailscale', 'Use Google, Microsoft, Apple or GitHub. It\u2019s free for home use.', 'Signed in' + (t.dnsName ? ' as ' + esc(t.dnsName) : '') + '.', installed ? signAct : '')}
-  ${tsRow(funnel, S.busy === 'funnel', 'Turn on public access', 'Tailscale Funnel shares only Knura\u2019s tap page, never your settings.', 'On. Knura set it up for you.', `<button class="btn sm${signed ? ' primary' : ''}" data-act="funnel" ${signed && !S.busy ? '' : 'disabled'}>Turn on</button>`)}
+      tsBlock = `<div class="panel list">
+  ${tsRow(installed, false, 'Install Tailscale', 'Download it, open it, and come back here. This page notices by itself.', 'Found Tailscale on this computer.', `<a class="btn primary" href="https://tailscale.com/download" target="_blank" rel="noopener">${ico('download', 14)} Download</a>`)}
+  ${tsRow(signed, false, 'Sign in to Tailscale', 'Use Google, Microsoft, Apple or GitHub. It’s free for home use.', 'Signed in' + (t.dnsName ? ' as ' + esc(t.dnsName) : '') + '.', installed ? signAct : '')}
+  ${tsRow(funnel, S.busy === 'funnel', 'Turn on public access', 'Tailscale Funnel shares only Knura’s tap page, never your settings.', 'On. Knura set it up for you.', `<button class="btn${signed ? ' primary' : ''}" data-act="funnel" ${signed && !S.busy ? '' : 'disabled'}>Turn on</button>`)}
 </div>
-${fix && !funnel ? `<div class="note warn${an('fix' + (fix.fixUrl || fix.fixCommand || fix.funnelDetail))}">${ico('info', 18)}<div>${fix.fixUrl && /^https:\/\//.test(fix.fixUrl)
+${fix && !funnel ? `<div class="note warn${an('fix' + (fix.fixUrl || fix.fixCommand || fix.funnelDetail))}">${ico('info', 16)}<div style="flex:1">${fix.fixUrl && /^https:\/\//.test(fix.fixUrl)
   ? `<b>${esc(fix.funnelDetail || 'Tailscale needs your OK first')}.</b> <a href="${esc(fix.fixUrl)}" target="_blank" rel="noopener">Open this Tailscale page</a>, allow it, then press <b>Turn on</b> again.`
-  : fix.fixCommand ? `<b>${esc(fix.funnelDetail)}.</b> Run this once in a terminal on this computer, then press <b>Turn on</b> again:<pre class="term" style="margin-top:8px">${esc(fix.fixCommand)}</pre>`
+  : fix.fixCommand ? `<b>${esc(fix.funnelDetail)}.</b> Run this once in a terminal on this computer, then press <b>Turn on</b> again:<pre class="term">${esc(fix.fixCommand)}</pre>`
   : `<b>Tailscale said:</b> ${esc(fix.funnelDetail || 'no answer')}`}</div></div>` : ''}
-${funnel && t.url && saved !== t.url ? `<div class="note${an('use')}">${ico('info', 18)}<div>Tailscale\u2019s address is <b>${esc(t.url)}</b>${saved ? `, but Knura is set to use ${esc(saved)}` : ''}. <button class="btn sm primary" data-act="usets" style="margin-left:6px">Use it</button></div></div>` : ''}`;
+${funnel && t.url && saved !== t.url ? `<div class="note${an('use')}">${ico('info', 16)}<div style="flex:1">Tailscale’s address is <b>${esc(t.url)}</b>${saved ? `, but Knura is set to use ${esc(saved)}` : ''}.</div><button class="btn primary" data-act="usets">Use it</button></div>` : ''}`;
     }
   } else {
-    tsBlock = `<div><label class="fl" for="ownurl">Your https address</label><div class="copyrow"><input id="ownurl" class="in" style="flex:1;min-width:220px" data-in="ownurl" placeholder="https://knura.example.com" value="${esc(S.ownurl)}" autocomplete="off" spellcheck="false"><button class="btn primary" data-act="saveurl" ${S.busy ? 'disabled' : ''}>Save</button></div><p class="small muted" style="margin-top:6px">Forward it to this computer, port 8424, with a real HTTPS certificate.</p></div>`;
+    tsBlock = `<div class="panel pb"><label class="fl" for="ownurl">Your https address</label><div class="row"><input id="ownurl" class="in mono" data-in="ownurl" placeholder="https://knura.example.com" value="${esc(S.ownurl)}" autocomplete="off" spellcheck="false"><button class="btn primary" data-act="saveurl" ${S.busy ? 'disabled' : ''}>Save</button></div><p class="help">Forward it to this computer, port 8424, with a real HTTPS certificate.</p></div>`;
   }
   return `
-<div class="head"><div class="kick">Step 3 of 7</div><h1>Let phones reach your Knura</h1><p>Each tag holds a link. Wherever someone taps it, their phone needs to reach this computer through the internet. Tailscale does that for free, with nothing to change on your router.</p></div>
-<div class="route" aria-hidden="true"><div class="node">${ico('phone', 16)} Phone</div><div class="wire${live ? '' : ' idle'}"></div>${r && r.resolverOwner ? `<div class="node">${ico('globe', 16)} tap.knura.io</div><div class="wire${live ? '' : ' idle'}"></div>` : ''}<div class="node">${ico('house', 16)} ${esc(S.name || 'Knura')}</div></div>
-<div class="opts two">
+${head(3, 'Let phones reach your Knura', 'Each tag holds a link. Wherever someone taps it, their phone needs to reach this computer through the internet. Tailscale does that for free, with nothing to change on your router.')}
+<div class="panel route" aria-hidden="true"><span class="node">${ico('phone', 14)} Phone</span><span class="wire"></span>${r && r.resolverOwner ? `<span class="node">${ico('globe', 14)} tap.knura.io</span><span class="wire"></span>` : ''}<span class="node">${ico('house', 14)} ${esc(S.name || 'Knura')}</span></div>
+<div class="g2" role="radiogroup" aria-label="How phones reach Knura">
   ${opt('reachMode', 'ts', 'globe', 'Use Tailscale', 'Free. This page walks you through it.', 'Recommended')}
   ${opt('reachMode', 'own', 'web', 'I have my own web address', 'For a domain with its own HTTPS setup.')}
 </div>
 ${tsBlock}
-${r && r.publicUrl ? `<div style="display:flex;flex-direction:column;gap:10px">
-  <label class="fl" style="margin:0">Your Knura\u2019s address</label>
-  <div class="urlbox"><span class="t">${esc(r.publicUrl)}</span>${live ? '<span class="pill ok">Live</span>' : ''}</div>
-  ${live ? `<div class="note ok${an('live')}">${ico('check', 18, 2.2)}<div><b>Your address answers.</b> Phones can reach your Knura. Tags you set up from now on use this address.${r.resolverOwner ? ' They use tap.knura.io links, so they keep working if Knura moves.' : ''}</div></div>`
-    : `<div class="note warn">${ico('info', 18)}<div><b>Your address doesn\u2019t answer yet.</b> A new Tailscale address can take up to 15 minutes. You can keep going and check again later.</div><div class="dotwait" style="margin-top:6px"></div></div>`}
+${r && r.publicUrl ? `<div class="stack">
+  <label class="fl" style="margin:0">Your Knura’s address</label>
+  <div class="urlbox"><span class="u">${esc(r.publicUrl)}</span>${live ? `<span class="ans">${ico('check', 14, 2.4)}Answers</span>` : ''}</div>
+  ${live ? `<div class="note ok${an('live')}">${ico('check', 16, 2.2)}<div><b>Your address answers.</b> Phones can reach your Knura. Tags you set up from now on use this address.${r.resolverOwner ? ' They use tap.knura.io links, so they keep working if Knura moves.' : ''}</div></div>`
+    : `<div class="note warn">${ico('info', 16)}<div><b>Your address doesn’t answer yet.</b> A new Tailscale address can take up to 15 minutes. You can keep going and check again later.</div></div>`}
   ${r.restart ? `<p class="small muted">Saved. Restart Knura when you finish setup, so tap.knura.io and phone pairing use it too.</p>` : ''}
-  <button class="btn sm" data-act="reach" style="align-self:flex-start">${ico('reset', 15)} Check again</button>
-</div>` : r ? `<p class="small muted">No address yet. You can skip this step and come back, but phones can\u2019t tap your tags until it\u2019s done.</p>` : ''}
+  <div><button class="btn" data-act="reach">${ico('reset', 14)} Check again</button></div>
+</div>` : r ? `<p class="small muted">No address yet. You can skip this step and come back, but phones can’t tap your tags until it’s done.</p>` : ''}
 ${errLine()}`;
 }
 
 function s4() {
   const phones = (S.settings && S.settings.phones) || [];
   return `
-<div class="head"><div class="kick">Step 4 of 7</div><h1>Choose how you’ll set up tags</h1><p>Setting up a tag locks it to this Knura. You can do it with an Android phone or a USB NFC reader plugged into this computer.</p></div>
-<div class="opts two">
+${head(4, 'Choose how you’ll set up tags', 'Setting up a tag locks it to this Knura. You can do it with an Android phone or a USB NFC reader plugged into this computer.')}
+<div class="g2" role="radiogroup" aria-label="How you’ll set up tags">
   ${opt('dev', 'phone', 'phone', 'My Android phone', 'Uses the phone’s own NFC. Nothing else to buy.', 'No extra hardware')}
   ${opt('dev', 'reader', 'usb', 'A USB reader', 'Like the ACS ACR122U, with knurctl.')}
 </div>
-${S.dev === 'phone' ? (phones.length ? `<div class="stage${an('paired')}" style="gap:28px;flex-wrap:wrap;padding:24px">
-    <div class="phone pop"><div class="tile ok" style="width:38px;height:38px">${ico('check', 20, 2.4)}</div><b style="font-size:13px">Paired</b></div>
-    <div style="max-width:280px;display:flex;flex-direction:column;gap:6px"><span class="pill ok" style="align-self:flex-start">${ico('check', 13, 2.4)} Paired</span><b style="font-size:17px">${phones.map(esc).join(', ')}</b><p class="small muted">This phone can set up tags with your Knura over your home Wi-Fi.</p></div></div>`
+${S.dev === 'phone' ? (phones.length ? `<div class="panel list${an('paired')}"><div><span class="st ok">${ico('check', 12, 3)}</span><span class="t"><b>${phones.map(esc).join(', ')} ${phones.length === 1 ? 'is' : 'are'} paired</b><span>This phone can set up tags with your Knura over your home Wi-Fi.</span></span></div></div>`
   : pairBox())
-  : S.dev === 'reader' ? `<div class="sub" style="padding:18px;display:flex;flex-direction:column;gap:10px${an('rd') ? '' : ''}">
-    <div class="row"><div class="tile plain">${ico('usb', 22)}</div><div><b>Plug in your reader</b><p class="small muted">You’ll set each tag up with <code>knurctl provision</code> in your settings folder, then come back here.</p></div></div></div>`
+  : S.dev === 'reader' ? `<div class="note">${ico('usb', 16)}<div><b>Plug in your reader.</b> You’ll set each tag up with <code>knurctl provision</code> in your settings folder, then come back here.</div></div>`
   : `<p class="small muted">Using an iPhone? The iPhone app isn’t ready yet, so use a USB reader for now.</p>`}
 ${S.dev === 'phone' ? errLine() : ''}`;
 }
@@ -303,40 +305,38 @@ function qrSvg(rows) {
 }
 function pairBox() {
   const p = S.pair;
-  if (!p) return `<div class="sub" style="padding:18px;display:flex;flex-direction:column;gap:12px">
-    <b>Pair your phone</b>
-    <ol class="small muted" style="margin:0;padding-left:18px;display:grid;gap:6px">
+  if (!p) return `<div class="panel"><div class="ph"><h2>Pair your phone</h2></div><div class="pb stack">
+    <ol class="steps">
       <li>Install the Knura app on your phone. <a href="${DOCS}/tags/set-up-with-phone" target="_blank" rel="noopener">Get the app</a></li>
       <li>Connect the phone to the same Wi-Fi as this computer.</li>
       <li>Name the phone, then show the pairing code.</li>
     </ol>
-    <div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end">
+    <div class="row wrap" style="align-items:flex-end">
       <div style="flex:1;min-width:180px"><label class="fl" for="phoneName">Phone’s name</label><input id="phoneName" class="in" data-in="phoneName" value="${esc(S.phoneName)}" maxlength="32" autocomplete="off" placeholder="my-phone"></div>
-      <button class="btn primary" data-act="pair"${S.busy ? ' disabled' : ''}>${S.busy === 'pair' ? '<div class="spin"></div> Getting ready' : ico('phone', 16) + ' Show pairing code'}</button>
+      <button class="btn primary" data-act="pair"${S.busy ? ' disabled' : ''}>${S.busy === 'pair' ? '<span class="spin"></span> Getting ready' : ico('phone', 14) + ' Show pairing code'}</button>
     </div>
     <p class="small muted">The first time, Knura makes a security certificate and starts answering on your home Wi-Fi. That takes a few seconds.</p>
-  </div>`;
+  </div></div>`;
   const others = (p.addresses || []).filter(a => a !== p.address);
-  return `<div class="sub pairing${an('pairqr')}" style="padding:18px;display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
-    <div class="qrwrap">${qrSvg(p.qr)}</div>
-    <div style="flex:1;min-width:240px;display:flex;flex-direction:column;gap:10px">
-      <b style="font-size:17px">Scan this with the Knura app</b>
-      <ol class="small muted" style="margin:0;padding-left:18px;display:grid;gap:6px">
+  return `<div class="panel${an('pairqr')}"><div class="ph"><h2 style="flex:1">Scan this with the Knura app</h2><span class="row small muted" style="gap:8px"><span class="spin"></span>Waiting for the phone</span></div>
+  <div class="pb qrbox">
+    ${qrSvg(p.qr)}
+    <div class="stack" style="flex:1;min-width:220px">
+      <ol class="steps">
         <li>Open the Knura app and tap <b>Scan pairing code</b>.</li>
         <li>Point the camera at this code. The phone will be called <b>${esc(p.name)}</b>.</li>
       </ol>
-      <div class="row small muted"><div class="spin"></div>Waiting for the phone. This page notices by itself.</div>
-      <p class="small muted">The code works once, for 15 minutes. It doesn’t contain a password, so a photo of it is useless once it’s used.</p>
-      <details class="small"><summary>The app says it can’t connect?</summary>
-        <div style="display:grid;gap:8px;margin-top:8px">
+      <p class="small muted">The code works once, for 15 minutes. It doesn’t contain a password, so a photo of it is useless once it’s used. This page notices by itself when the phone is paired.</p>
+      <details><summary>The app says it can’t connect?</summary>
+        <div class="stack small" style="gap:8px;margin-top:8px">
           <span class="muted">Check the phone is on the same Wi-Fi, not mobile data. The app connects to <code>${esc(p.url)}</code>.</span>
-          ${p.firewall ? `<span class="muted">This computer’s firewall may be blocking it. Run this, then scan again:</span><div class="codeline"><code id="fwcmd">${esc(p.firewall)}</code><button class="btn sm" data-copy="fwcmd">Copy</button></div>` : ''}
-          ${others.length ? `<span class="muted">This computer has more than one network address. Try another:</span><div class="row" style="gap:6px;flex-wrap:wrap">${others.map(a => `<button class="btn sm" data-act="pairaddr" data-addr="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
+          ${p.firewall ? `<span class="muted">This computer’s firewall may be blocking it. Run this, then scan again:</span><div class="codeline"><code id="fwcmd">${esc(p.firewall)}</code><button class="btn" data-copy="fwcmd">${ico('copy', 14)} Copy</button></div>` : ''}
+          ${others.length ? `<span class="muted">This computer has more than one network address. Try another:</span><div class="row wrap" style="gap:6px">${others.map(a => `<button class="btn" data-act="pairaddr" data-addr="${esc(a)}">${esc(a)}</button>`).join('')}</div>` : ''}
         </div>
       </details>
-      <div><button class="btn sm" data-act="pair">Make a new code</button></div>
+      <div><button class="btn" data-act="pair">${ico('reset', 14)} Make a new code</button></div>
     </div>
-  </div>`;
+  </div></div>`;
 }
 
 async function pairPhone(address) {
@@ -354,28 +354,29 @@ async function pairPhone(address) {
 function s5() {
   const known = S.tags.filter(t => t.lastCounter != null);
   if (!S.tag) return `
-<div class="head"><div class="kick">Step 5 of 7</div><h1>Add your first tag</h1><p>Knura tags use NTAG 424 DNA chips. Every tap makes a new link that works only once, so a copied link is refused.</p></div>
-<div class="sub" style="padding:18px;display:flex;flex-direction:column;gap:10px">
-  <b>1. Set the tag up</b>
-  <p class="small muted">${S.dev === 'reader' ? 'Put a blank tag on the reader and run <code>knurctl provision</code>. Got a tag with a claim card? Run <code>knurctl provision --from claim:YOUR-CODE</code> instead.' : 'In the Knura app, tap <b>Set up a tag</b> and hold a blank tag to the back of the phone. Got a tag with a claim card? Tap <b>Claim a tag</b> and scan the card.'}</p>
-  <b>2. Tap it with your phone</b>
-  <p class="small muted">Like anyone would: unlock the phone and hold it to the tag. No app needed.</p>
+${head(5, 'Add your first tag', 'Knura tags use NTAG 424 DNA chips. Every tap makes a new link that works only once, so a copied link is refused.')}
+<div class="panel list">
+  <div><span class="st">1</span><span class="t"><b>Set the tag up</b><span>${S.dev === 'reader' ? 'Put a blank tag on the reader and run <code>knurctl provision</code>. Got a tag with a claim card? Run <code>knurctl provision --from claim:YOUR-CODE</code> instead.' : 'In the Knura app, tap <b>Set up a tag</b> and hold a blank tag to the back of the phone. Got a tag with a claim card? Tap <b>Claim a tag</b> and scan the card.'}</span></span></div>
+  <div><span class="st">2</span><span class="t"><b>Tap it with your phone</b><span>Like anyone would: unlock the phone and hold it to the tag. No app needed.</span></span></div>
 </div>
-${!(S.settings && S.settings.publicUrl) ? `<div class="note warn${an('noaddr')}">${ico('warn', 18)}<div><b>This Knura has no web address yet.</b> A tag set up now gets a link only this computer can open, so a tap from a phone won\u2019t arrive. <button class="btn sm" data-go="3" style="margin-left:4px">Go to step 3</button><br><span class="small">To test anyway with a USB reader: put the tag on the reader, run <code>knurctl tap</code>, and open the link it prints in a browser on this computer.</span></div></div>`
+${!(S.settings && S.settings.publicUrl) ? `<div class="note warn${an('noaddr')}">${ico('warn', 16)}<div style="flex:1"><b>This Knura has no web address yet.</b> A tag set up now gets a link only this computer can open, so a tap from a phone won’t arrive. To test anyway with a USB reader: put the tag on the reader, run <code>knurctl tap</code>, and open the link it prints in a browser on this computer.</div><button class="btn" data-go="3">Go to step 3</button></div>`
   : `<p class="small muted">Set a tag up before you added your address? Run <code>knurctl provision</code> on it again so it gets the new link.</p>`}
-<div class="tapzone">
-  <div class="waiting">${ico('nfc', 34)}</div><div><b>Waiting for a tap from a new tag…</b>${S.reach && S.reach.publicUrl && !S.reach.reachable ? '<p class="small muted" style="margin-top:4px">Your address doesn\u2019t answer yet (step 3), so the tap may not arrive.</p>' : ''}</div>
+<div class="panel listen">
+  <span class="ring">${ico('nfc', 24)}</span>
+  <div><b style="font-weight:500">Waiting for a tap from a new tag</b><p class="small muted row" style="justify-content:center;gap:8px;margin-top:4px"><span class="spin"></span>This page notices by itself.</p>${S.reach && S.reach.publicUrl && !S.reach.reachable ? '<p class="small muted" style="margin-top:4px">Your address doesn’t answer yet (step 3), so the tap may not arrive.</p>' : ''}</div>
 </div>
-${S.tapIssue ? `<div class="note warn${an('issue' + S.tapIssue.time)}" role="status">${ico('info', 18)}<div>${TAP_ISSUES[S.tapIssue.status]}</div></div>` : ''}
-${known.length ? `<div class="small muted">Or use a tag you already have: ${known.map(t => `<button class="btn sm" data-uid="${esc(t.uid)}">${esc(t.label || t.uid)}</button>`).join(' ')}</div>` : ''}`;
+${S.tapIssue ? `<div class="note warn${an('issue' + S.tapIssue.time)}" role="status">${ico('info', 16)}<div>${TAP_ISSUES[S.tapIssue.status]}</div></div>` : ''}
+${known.length ? `<div class="row wrap small muted" style="gap:8px">Or use a tag you already have: ${known.map(t => `<button class="btn" data-uid="${esc(t.uid)}">${esc(t.label || t.uid)}</button>`).join(' ')}</div>` : ''}`;
   return `
-<div class="head"><div class="kick">Step 5 of 7</div><h1>${S.tapped ? 'It works' : 'Name your tag'}</h1><p>${S.tapped ? 'Your Knura checked the tap and knew it was real.' : 'Give it a name and pick where it goes.'}</p></div>
-${S.tapped ? `<div class="tapzone" style="min-height:240px">
-  <div class="burst${an('burst' + S.tag, 'play')}"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${P.check}"/></svg></div>
-  <div class="${an('verified' + S.tag)}" style="animation-delay:.3s"><b style="font-size:20px">Tap verified</b><p class="muted mono small">${esc(S.tag)}</p></div></div>
-<div class="note${an('refresh')}" style="animation-delay:600ms">${ico('info', 18)}<div><b>Try this:</b> refresh the page on your phone. It says <b>Link already used</b>, because each tap’s link works once. That’s what stops copied links.</div></div>` : ''}
-<div><label class="fl" for="tagname">Name</label><input id="tagname" class="in" data-in="tagname" value="${esc(S.tagname)}" maxlength="40"></div>
-<div><label class="fl">Icon</label><div class="icons">${ICONS.map(([k, l]) => `<button data-icon="${k}" data-label="${l}" aria-pressed="${S.tagicon === k}" title="${l}">${ico(k, 22)}<span>${l.split(' ')[0]}</span></button>`).join('')}</div></div>
+${head(5, S.tapped ? 'It works' : 'Name your tag', S.tapped ? 'Your Knura checked the tap and knew it was real.' : 'Give it a name and pick an icon.')}
+${S.tapped ? `<div class="panel"><div class="listen" style="min-height:180px">
+  <span class="yes${an('burst' + S.tag, 'pop')}">${ico('check', 30, 2.6)}</span>
+  <div><b class="big">Tap verified</b><p class="mono s12 muted">${esc(S.tag)}</p></div></div>
+  <div class="result small fg2">${ico('info', 16)}<span class="t">Try this: refresh the page on your phone. It says <b>Link already used</b>, because each tap’s link works once. That’s what stops copied links.</span></div></div>` : ''}
+<div class="panel pb stack">
+  <div><label class="fl" for="tagname">Name</label><input id="tagname" class="in" data-in="tagname" value="${esc(S.tagname)}" maxlength="40"></div>
+  <div><label class="fl">Icon</label><div class="icons">${ICONS.map(([k, l]) => `<button data-icon="${k}" aria-pressed="${S.tagicon === k}" title="${l}">${ico(k, 18)}<span>${l.split(' ')[0]}</span></button>`).join('')}</div></div>
+</div>
 ${errLine()}`;
 }
 
@@ -390,8 +391,8 @@ const ID_OF = { ha: 'home-assistant', web: 'web-service', matter: 'matter' };
 function s6() {
   const tn = esc(S.tagname || 'your tag');
   return `
-<div class="head"><div class="kick">Step 6 of 7</div><h1>Make ${tn} do something</h1><p>Pick what happens when it’s tapped. You can add more later.</p></div>
-<div class="opts two">
+${head(6, `Make ${tn} do something`, 'Pick what happens when it’s tapped. You can add more later.')}
+<div class="g2" role="radiogroup" aria-label="What happens on a tap">
   ${opt('act', 'ha', 'ha', 'Home Assistant', 'Turn on lights, start a scene, send a notification.')}
   ${opt('act', 'matter', 'matter', 'Google Home, Apple Home or Alexa', 'Through the Knura Matter bridge.')}
   ${opt('act', 'web', 'web', 'A web service', 'IFTTT, Zapier, Node-RED or your own code.')}
@@ -399,7 +400,7 @@ function s6() {
 </div>
 ${S.act && S.act !== 'none' ? actPanel() : ''}
 ${errLine()}
-${S.act && S.act !== 'none' ? `<div class="note small">${ico('lock', 18)}<div>Don’t use taps for locks, garage doors or alarms yet. A tap proves the tag is real, not who tapped it.</div></div>` : ''}`;
+${S.act && S.act !== 'none' ? `<p class="small muted row" style="gap:8px;align-items:flex-start">${ico('lock', 14)}<span>Don’t use taps for locks, garage doors or alarms yet. A tap proves the tag is real, not who tapped it.</span></p>` : ''}`;
 }
 function actPanel() {
   const a = S.act;
@@ -408,7 +409,8 @@ function actPanel() {
   const hint = a === 'ha' ? 'Use its IP address, not homeassistant.local. You’ll find it in Home Assistant under Settings → System → Network.'
     : a === 'web' ? 'It must start with https://.' : `The bridge runs on this computer. <a href="${DOCS}/actions/matter" target="_blank" rel="noopener">Set up the Matter bridge</a>`;
   if (!S.connId) return `
-<div><label class="fl" for="actUrl">${label}</label><div class="copyrow"><input id="actUrl" class="in" style="flex:1;min-width:220px" data-in="actUrl" placeholder="${ph}" value="${esc(S.actUrl)}" spellcheck="false"><button class="btn primary" data-act="connect" ${S.busy ? 'disabled' : ''}>${S.busy ? '<span class="spin"></span>' : ''} Connect</button></div><p class="small muted" style="margin-top:6px">${hint}</p></div>`;
+<div class="panel pb"><label class="fl" for="actUrl">${label}</label><div class="row"><input id="actUrl" class="in mono" data-in="actUrl" placeholder="${ph}" value="${esc(S.actUrl)}" spellcheck="false"><button class="btn primary" data-act="connect" ${S.busy ? 'disabled' : ''}>${S.busy ? '<span class="spin"></span>' : ''} Connect</button></div><p class="help">${hint}</p></div>`;
+  const target = a === 'ha' ? 'Home Assistant' : a === 'matter' ? 'the Matter bridge' : 'your web service';
   let extra = '';
   if (a === 'ha') {
     const light = /^light\.[a-z0-9_]+$/.test(S.haLight.trim()) ? S.haLight.trim() : 'light.living_room';
@@ -417,28 +419,23 @@ function actPanel() {
       ? `  - action: light.toggle\n    target:\n      entity_id: ${light}`
       : `  - action: persistent_notification.create\n    data:\n      title: Knura tap\n      message: "{{ trigger.json.data.name | default('A tag') }} was tapped"`;
     const yaml = `alias: ${alias}\ntriggers:\n  - trigger: webhook\n    webhook_id: ${S.secret || 'YOUR_EXISTING_WEBHOOK_ID'}\n    allowed_methods:\n      - POST\n    local_only: true\nactions:\n${doIt}`;
-    extra = `<div style="display:flex;flex-direction:column;gap:10px">
-  <b>Add this automation in Home Assistant</b>
-  <div class="row" style="flex-wrap:wrap;gap:8px" role="group" aria-label="What should the tap do?">
-    <span class="small muted">When it\u2019s tapped:</span>
-    <button class="btn sm${S.haDo === 'notify' ? ' primary' : ''}" data-set="haDo" data-val="notify" aria-pressed="${S.haDo === 'notify'}">${ico('bell', 15)} Show a notification</button>
-    <button class="btn sm${S.haDo === 'light' ? ' primary' : ''}" data-set="haDo" data-val="light" aria-pressed="${S.haDo === 'light'}">${ico('lamp', 15)} Turn a light on or off</button>
-  </div>
-  ${S.haDo === 'light' ? `<div><label class="fl" for="haLight">The light\u2019s entity id</label><input id="haLight" class="in" data-in="haLight" value="${esc(S.haLight)}" placeholder="light.living_room" autocomplete="off" spellcheck="false"><p class="small muted" style="margin-top:6px">Find it in Home Assistant under Settings \u2192 Devices & services \u2192 Entities. It starts with <code>light.</code></p></div>` : ''}
-  <p class="small muted">${S.secret ? 'Knura made a secret webhook id for it, shown only now.' : 'This connection already existed, so its webhook id was shown when you first made it. Lost it? Press <b>Make a new webhook id</b> below.'} In Home Assistant, go to <b>Settings → Automations & scenes → Create automation</b>, choose <b>Edit in YAML</b> from the ⋮ menu, and paste this. ${S.haDo === 'light' ? '' : 'The notification shows under the bell in Home Assistant\u2019s sidebar.'}</p>
-  <pre class="term" id="yaml">${esc(yaml)}</pre>
-  <div class="copyrow"><button class="btn sm" data-copy="yaml" ${S.secret ? '' : 'disabled'}>${ico('copy', 15)} Copy</button><button class="btn sm${S.secret ? '' : ' primary'}" data-act="newsecret" ${S.busy ? 'disabled' : ''}>${ico('reset', 15)} Make a new webhook id</button>${/^https?:\/\//i.test(S.actUrl) ? `<a class="btn sm" href="${esc(S.actUrl)}" target="_blank" rel="noopener">${ico('ha', 15)} Open Home Assistant</a>` : ''}</div></div>`;
+    extra = `<div class="pb stack">
+  <div class="row wrap"><span class="small fg2">When it’s tapped:</span><div class="seg" role="group" aria-label="What should the tap do?">
+    <button data-set="haDo" data-val="notify" aria-pressed="${S.haDo === 'notify'}">${ico('bell', 14)} Show a notification</button><button data-set="haDo" data-val="light" aria-pressed="${S.haDo === 'light'}">${ico('lamp', 14)} Turn a light on or off</button></div></div>
+  ${S.haDo === 'light' ? `<div><label class="fl" for="haLight">The light’s entity id</label><input id="haLight" class="in mono" data-in="haLight" value="${esc(S.haLight)}" placeholder="light.living_room" autocomplete="off" spellcheck="false"><p class="help">Find it in Home Assistant under Settings → Devices &amp; services → Entities. It starts with <code>light.</code></p></div>` : ''}
+  <p class="small fg2">${S.secret ? 'Knura made a secret webhook id for it, shown only now.' : 'This connection already existed, so its webhook id was shown when you first made it. Lost it? Press <b>Make a new webhook id</b> below.'} In Home Assistant, go to <b>Settings → Automations &amp; scenes → Create automation</b>, choose <b>Edit in YAML</b> from the ⋮ menu, and paste this. ${S.haDo === 'light' ? '' : 'The notification shows under the bell in Home Assistant’s sidebar.'}</p>
+  <div class="codebox"><pre id="yaml">${esc(yaml)}</pre><button class="btn" data-copy="yaml" ${S.secret ? '' : 'disabled'}>${ico('copy', 14)} Copy</button></div>
+  <div class="row wrap"><button class="btn${S.secret ? '' : ' primary'}" data-act="newsecret" ${S.busy ? 'disabled' : ''}>${ico('reset', 14)} Make a new webhook id</button>${/^https?:\/\//i.test(S.actUrl) ? `<a class="btn ghost" href="${esc(S.actUrl)}" target="_blank" rel="noopener">${ico('ha', 14)} Open Home Assistant</a>` : ''}</div>
+</div>`;
   } else if (S.secret) {
-    extra = `<div class="note warn">${ico('key', 18)}<div><b>Signing secret, shown once:</b> <span class="mono" id="sec" style="word-break:break-all">${esc(S.secret)}</span> <button class="btn sm" data-copy="sec" style="margin-left:6px">Copy</button><br><span class="small">${a === 'matter' ? 'Put it in the Matter bridge’s settings.' : 'Only needed by services that check signatures. Most can ignore it.'}</span></div></div>`;
+    extra = `<div class="pb"><div class="note warn">${ico('key', 16)}<div style="flex:1"><b>Signing secret, shown once:</b> <span class="mono" id="sec" style="overflow-wrap:anywhere">${esc(S.secret)}</span><br>${a === 'matter' ? 'Put it in the Matter bridge’s settings.' : 'Only needed by services that check signatures. Most can ignore it.'}</div><button class="btn" data-copy="sec">${ico('copy', 14)} Copy</button></div></div>`;
   }
-  const target = a === 'ha' ? 'Home Assistant' : a === 'matter' ? 'The Matter bridge' : 'Your web service';
   return `
-<div class="sub row${an('conn' + a)}" style="padding:14px 16px;flex-wrap:wrap"><div class="tile ok">${ico(a === 'ha' ? 'ha' : a === 'web' ? 'web' : 'matter', 22)}</div><div style="flex:1;min-width:180px"><b>Connected</b><p class="small muted mono" style="word-break:break-all">${esc(S.actUrl)}</p></div><span class="pill ok">${ico('check', 13, 2.4)} ${esc(S.tagname)} uses it</span></div>
-${extra}
-<div class="sub" style="padding:18px;display:flex;flex-direction:column;gap:14px;align-items:center;text-align:center">
-  <div class="flowline">${ico(S.tagicon, 22)}<div class="wire" style="${S.tested ? '' : 'animation:none;opacity:.35'}"></div><div class="lamp${S.tested ? ' on' : ''}">${ico(a === 'ha' ? (S.haDo === 'light' ? 'lamp' : 'bell') : a === 'matter' ? 'house' : 'web', 34)}</div></div>
-  ${S.tested ? `<div class="rise"><b>Sent to ${target.charAt(0).toLowerCase() + target.slice(1)}</b><p class="small muted">${a === 'ha' ? (S.haDo === 'light' ? 'Did your light change?' : 'Check the bell in Home Assistant.') + ' If not, check the automation\u2019s trace in Home Assistant.' : 'Check that it arrived.'} Tap ${esc(S.tagname)} for real any time.</p></div>` : `<p class="small muted">Send a pretend tap to check it all works.</p>`}
-  <button class="btn sm${S.tested ? '' : ' primary'}" data-act="test">${ico('bolt', 15)} ${S.tested ? 'Send another test' : 'Send a test'}</button>
+<div class="panel${an('conn' + a)}">
+  <div class="ph"><span class="st ok">${ico('check', 12, 3)}</span><div style="flex:1;min-width:180px"><h2>Connected to ${target}</h2><p class="mono s12 muted" style="overflow-wrap:anywhere">${esc(S.actUrl)}</p></div><span class="pill">${esc(S.tagname)} uses it</span></div>
+  ${extra}
+  <div class="result"><span style="color:${S.tested ? 'var(--ok)' : 'var(--muted)'};display:flex">${ico(S.tested ? 'check' : 'bolt', 16, 2)}</span><div class="t"><b>${S.tested ? 'Sent to ' + target : 'Send a pretend tap to check it all works'}</b>${S.tested ? `<p class="small muted">${a === 'ha' ? (S.haDo === 'light' ? 'Did your light change?' : 'Check the bell in Home Assistant.') + ' If not, check the automation’s trace in Home Assistant.' : 'Check that it arrived.'} Tap ${esc(S.tagname)} for real any time.</p>` : ''}</div>
+  <button class="btn${S.tested ? '' : ' primary'}" data-act="test">${ico('bolt', 14)} ${S.tested ? 'Send another test' : 'Send a test'}</button></div>
 </div>`;
 }
 
@@ -447,16 +444,16 @@ function s7() {
   const named = S.tags.filter(t => t.lastCounter != null || t.label);
   const first = named[0];
   const items = [
-    ['key', backupDone() ? 'Recovery kit saved' : 'No recovery kit yet', backupDone() ? 'Backup file and recovery sheet' : 'Make one in step 2', backupDone()],
-    ['globe', live ? 'Phones can reach your Knura' : 'Phones can’t reach your Knura yet', live ? S.reach.publicUrl : 'See step 3', live],
-    [S.dev === 'reader' ? 'usb' : 'phone', phones.length ? 'Phone paired' : S.dev === 'reader' ? 'USB reader' : 'No phone paired', phones.length ? phones.join(', ') : S.dev === 'reader' ? 'Set tags up with knurctl provision' : 'See step 4', phones.length > 0 || S.dev === 'reader'],
-    [first && first.icon || 'tag', named.length + (named.length === 1 ? ' tag' : ' tags') + (first ? ' · ' + (first.label || first.uid) : ''), first && first.actions && first.actions.length ? 'Runs ' + first.actions.join(', ') : 'No action yet', named.length > 0],
+    ['key', backupDone() ? 'Recovery kit saved' : 'No recovery kit yet', backupDone() ? 'Backup file and recovery sheet' : 'Make one in step 2', backupDone(), 2],
+    ['globe', live ? 'Phones can reach your Knura' : 'Phones can’t reach your Knura yet', live ? S.reach.publicUrl : 'See step 3', live, 3],
+    [S.dev === 'reader' ? 'usb' : 'phone', phones.length ? 'Phone paired' : S.dev === 'reader' ? 'USB reader' : 'No phone paired', phones.length ? phones.join(', ') : S.dev === 'reader' ? 'Set tags up with knurctl provision' : 'See step 4', phones.length > 0 || S.dev === 'reader', 4],
+    [first && first.icon || 'tag', named.length + (named.length === 1 ? ' tag' : ' tags') + (first ? ' · ' + (first.label || first.uid) : ''), first && first.actions && first.actions.length ? 'Runs ' + first.actions.join(', ') : 'No action yet', named.length > 0, 5],
   ];
   return `
-<div class="done-hero"><div class="tile ok pop" style="width:64px;height:64px;border-radius:20px">${ico('check', 34, 2.4)}</div><div class="head"><div class="kick">Step 7 of 7</div><h1>${esc(S.name || 'Knura')} is set up</h1><p>Knura keeps checking taps as long as it’s running on this computer.</p></div></div>
-<div class="sub summary" style="padding:6px 16px"><div class="checks">${items.map(([i, t, s, ok], n) => `<div class="chk" style="animation-delay:${200 + n * 160}ms"><div class="tile${ok ? ' ok' : ''}" style="width:38px;height:38px;border-radius:12px">${ico(i, 18)}</div><div class="txt"><b>${esc(t)}</b><span>${esc(s)}</span></div><div class="state ${ok ? 'ok' : ''}">${ok ? `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${P.check}" style="animation-delay:${400 + n * 160}ms"/></svg>` : '<div class="dotwait"></div>'}</div></div>`).join('')}</div></div>
-<div class="note rise" style="animation-delay:900ms">${ico('info', 18)}<div>Taps only work while this computer is on and awake. If it sleeps, change that in its power settings.</div></div>
-<div class="row" style="flex-wrap:wrap;gap:10px"><button class="btn primary" data-act="finish">Open the dashboard ${ico('next', 16, 2)}</button><button class="btn" data-act="another">${ico('plus', 16)} Add another tag</button></div>`;
+<div class="row" style="gap:16px;align-items:flex-start"><span class="yes pop" style="width:48px;height:48px">${ico('check', 24, 2.6)}</span><div><div class="kick">Step 7 of 7</div><h1>${esc(S.name || 'Knura')} is set up</h1><p class="lead">Knura keeps checking taps as long as it’s running on this computer.</p></div></div>
+<div class="panel list">${items.map(([i, t, s, ok, step]) => `<div><span class="ic">${ico(P[i] ? i : 'tag', 16)}</span><span class="t"><b>${esc(t)}</b><span>${esc(s)}</span></span>${ok ? `<span class="pill"><span class="dot ok"></span>Done</span>` : `<button class="btn" data-go="${step}">Go to step ${step}</button>`}</div>`).join('')}</div>
+<div class="note">${ico('info', 16)}<div>Taps only work while this computer is on and awake. If it sleeps, change that in its power settings.</div></div>
+<div class="row wrap"><button class="btn primary lg" data-act="finish">Open the dashboard ${ico('next', 16, 2)}</button><button class="btn lg" data-act="another">${ico('plus', 16)} Add another tag</button></div>`;
 }
 
 // ---------- requirements ----------
@@ -488,15 +485,17 @@ function render() {
   const key = S.screen + '|' + (S.tag ? 1 : 0);
   const changed = lastKey !== key;
   const ae = document.activeElement, focusId = ae && ae.id, sel = ae && ae.selectionStart;
-  if (S.screen === 'loading') { app.innerHTML = topbar() + '<p class="muted">Loading…</p>'; }
-  else if (S.screen === 'error') { app.innerHTML = topbar() + `<div class="hello g"><h1>Knura isn’t answering</h1><p class="muted">${esc(S.err)}</p><button class="btn" data-act="reload">Try again</button></div>`; }
+  if (S.screen === 'loading') {
+    app.innerHTML = topbar() + `<div class="layout"><nav class="rail" aria-hidden="true">${STEPS.map(() => '<div class="sk" style="height:20px;margin:8px"></div>').join('')}</nav><div class="main"><div class="page" aria-busy="true"><div class="sk" style="height:16px;width:90px"></div><div class="sk" style="height:28px;width:60%"></div><div class="sk" style="height:16px;width:80%"></div><div class="sk" style="height:180px"></div><span class="small muted">Connecting to Knura on this computer…</span></div></div></div>`;
+  }
+  else if (S.screen === 'error') { app.innerHTML = topbar() + `<div class="center"><div class="card panel"><div class="row" style="color:var(--warn)">${ico('warn', 20)}<h1 style="margin:0;font-size:20px;line-height:28px;color:var(--fg)">Knura isn’t answering</h1></div><p class="fg2">${esc(S.err)}</p><div class="row"><button class="btn primary" data-act="reload">${ico('reset', 14)} Try again</button></div></div></div>`; }
   else if (S.screen === 'hello') { app.innerHTML = topbar() + hello(); }
   else if (S.screen === 'signin') { app.innerHTML = topbar() + signin(); }
   else {
     const n = S.screen, body = [s1, s2, s3, s4, s5, s6, s7][n - 1]();
     const ok = canNext();
-    app.innerHTML = topbar() + `<div class="layout">${rail()}<div class="main">${mbar()}<div class="card g${changed ? ' enter' + (dir === 'back' ? ' back' : '') : ''}" id="card">${body}</div>
-  ${n < 7 ? `<div class="foot"><button class="btn ghost" data-act="back" ${n === 1 ? 'disabled' : ''}>${ico('back', 16, 2)} Back</button><div class="sp"></div><span class="why" id="why" style="visibility:${ok ? 'hidden' : 'visible'}">${whyNot()}</span><button class="btn primary" id="next" data-act="next" ${ok && !S.busy ? '' : 'disabled'}>${S.screen === 3 && !(S.reach && S.reach.reachable) ? 'Skip for now' : 'Continue'} ${ico('next', 16, 2)}</button></div>` : ''}</div></div>`;
+    app.innerHTML = topbar() + `<div class="layout">${rail()}<div class="main">${mbar()}<div class="page${changed ? ' enter' : ''}" id="card">${body}</div>
+  ${n < 7 ? `<div class="bar"><div><button class="btn ghost" data-act="back" ${n === 1 ? 'disabled' : ''}>${ico('back', 14, 2)} Back</button><div class="sp"></div><span class="why" id="why" style="visibility:${ok ? 'hidden' : 'visible'}">${whyNot()}</span><button class="btn primary lg" id="next" data-act="next" ${ok && !S.busy ? '' : 'disabled'}>${S.screen === 3 && !(S.reach && S.reach.reachable) ? 'Skip for now' : 'Continue'} ${ico('next', 14, 2)}</button></div></div>` : ''}</div></div>`;
   }
   lastKey = key;
   if (changed) window.scrollTo({ top: 0 });
@@ -505,17 +504,17 @@ function render() {
 }
 function topbar() {
   const inApp = typeof S.screen === 'number';
-  return `<div class="top"><div class="brand">${MARK(28)} Knura <small>setup</small></div><span class="addr">${ico('lock', 12)} ${esc(location.host)}</span><div class="sp"></div>${inApp ? `<span class="saved">${ico('check', 14, 2.2)} Saved on this computer</span>${S.session && S.session.signedIn ? `<button class="btn sm ghost" data-act="signout">Sign out</button>` : ''}` : ''}</div>`;
+  return `<header class="top"><div class="brand">${MARK(24)} Knura <small>setup</small></div><span class="addr">${ico('lock', 12)} ${esc(location.host)}</span><div class="sp"></div>${inApp ? `<span class="saved">${ico('check', 14, 2.2)}<span>Saved on this computer</span></span>` : ''}<button class="btn icon ghost" data-act="theme" aria-label="Switch between light and dark" title="Light or dark">${ico(curTheme() === 'light' ? 'moon' : 'sun', 16)}</button>${inApp && S.session && S.session.signedIn ? `<button class="btn ghost signout" data-act="signout">${ico('out', 14)}<span>Sign out</span></button>` : ''}</header>`;
 }
 function rail() {
   const max = +(store.get('max') || 1);
-  return `<nav class="rail g" aria-label="Setup steps">${STEPS.map((t, i) => {
+  return `<nav class="rail" aria-label="Setup steps"><div class="h">Set up Knura</div>${STEPS.map((t, i) => {
     const n = i + 1, cur = S.screen === n;
-    return `<button class="${cur ? 'on' : ''}${n < S.screen ? ' done' : ''}" data-go="${n}" ${n <= max && !cur ? '' : 'disabled'} ${cur ? 'aria-current="step"' : ''}><span class="n">${n < S.screen ? ico('check', 13, 2.6) : n}</span>${t}</button>`;
-  }).join('')}<div class="hint">You can close this page. Knura keeps your place.</div></nav>`;
+    return `<button class="${cur ? 'on' : ''}${n < S.screen ? ' done' : ''}" data-go="${n}" ${n <= max && !cur ? '' : 'disabled'} ${cur ? 'aria-current="step"' : ''}><span class="n">${n < S.screen ? ico('check', 11, 3) : n}</span>${t}</button>`;
+  }).join('')}<div class="foot"><span>You can close this page. Knura keeps your place.</span><a href="${DOCS}/home/setup-page" target="_blank" rel="noopener">${ico('book', 14)} Setup guide</a></div></nav>`;
 }
 function mbar() {
-  return `<div class="mbar g"><div class="row"><b>${STEPS[S.screen - 1]}</b><span class="muted">Step ${S.screen} of 7</span></div><div class="segs">${STEPS.map((_, i) => `<i class="${i + 1 < S.screen ? 'd' : i + 1 === S.screen ? 'c' : ''}"></i>`).join('')}</div></div>`;
+  return `<div class="mbar"><div class="row"><b>${STEPS[S.screen - 1]}</b><span class="muted">Step ${S.screen} of 7</span></div><div class="segs">${STEPS.map((_, i) => `<i class="${i + 1 < S.screen ? 'd' : i + 1 === S.screen ? 'c' : ''}"></i>`).join('')}</div></div>`;
 }
 
 // ---------- step changes ----------
@@ -692,7 +691,8 @@ document.addEventListener('click', async e => {
       else if (S.screen > 1) go(S.screen - 1);
       break;
     case 'showpw': S.showpw = !S.showpw; render(); break;
-    case 'redo': S.redoBackup = true; S.words = pick6(); render(); break;
+    case 'redo': ask('Make a new recovery kit?', 'You get new words, a new backup file and a new sheet. Your old kit still works with this Knura, so keep it until the new one is safe.', 'Make a new kit', () => { S.redoBackup = true; S.words = pick6(); render(); }); break;
+    case 'theme': setTheme(curTheme() === 'light' ? 'dark' : 'light'); render(); break;
     case 'newwords': S.words = pick6(); S.c2 = S.c5 = ''; render(); break;
     case 'savefile': {
       S.busy = 'file'; S.err = ''; render();
@@ -719,7 +719,7 @@ document.addEventListener('click', async e => {
       render(); break;
     }
     case 'newsecret': {
-      if (S.secret && !confirm('Make a new webhook id? The automation using the old one stops working until you paste the new one.')) break;
+      if (S.secret && !t.dataset.sure) { ask('Make a new webhook id?', 'The automation using the old one stops working until you paste the new one.', 'Make a new one', () => { t.dataset.sure = '1'; t.click(); }); break; }
       S.busy = true; S.err = ''; render();
       const r = await api('POST', `/v1/connections/${TYPE_OF[S.act]}/${S.connId}/secret`);
       S.busy = false;
@@ -744,7 +744,7 @@ document.addEventListener('click', async e => {
     }
     case 'another': S.tag = null; S.tapped = false; S.tagSince = null; S.tagname = 'Kitchen'; S.tagicon = 'kitchen'; S.act = null; S.connId = null; S.tested = false; store.set('done', ''); go(5); break;
     case 'finish': store.set('done', '1'); location.href = '/'; break;
-    case 'signout': await api('DELETE', '/v1/session'); S.session.signedIn = false; S.screen = 'signin'; render(); break;
+    case 'signout': ask('Sign out?', 'Your progress is saved on this computer. Sign in again with your password to pick up where you left off.', 'Sign out', async () => { await api('DELETE', '/v1/session'); S.session.signedIn = false; S.screen = 'signin'; render(); }); break;
     case 'reload': location.reload(); break;
   }
 });
@@ -772,6 +772,7 @@ document.addEventListener('input', e => {
   if (nb) { const ok = canNext(); nb.disabled = !ok || !!S.busy; const w = document.getElementById('why'); if (w) w.style.visibility = ok ? 'hidden' : 'visible'; }
 });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('dialog').firstChild) { document.getElementById('dialog').innerHTML = ''; return; }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.in && typeof S.screen === 'number') {
     if (e.target.id === 'haLight') return; if (e.target.id === 'phoneName') { pairPhone(null); return; } if (e.target.id === 'actUrl') connect(); else if (e.target.id === 'ownurl') { if (S.ownurl.trim()) saveUrl(S.ownurl.trim()); } else next();
   }
@@ -790,5 +791,6 @@ async function boot() {
   await loadAll();
   go(resumeAt());
 }
+render();
 boot();
 })();
