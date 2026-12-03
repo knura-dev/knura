@@ -46,9 +46,10 @@ data class Snapshot(
 
     /**
      * [shared] is true when the server keeps tag names too (a hosted account does, and so does knurd since it got a dashboard),
-     * and then [name] is the server's name for the tag, or null for none.
+     * and then [name] is the server's name for the tag, or null for none. [icon] is the icon picked on the
+     * server's dashboard (see [TagIcons]), or null.
      */
-    data class TagInfo(val uid: String, val lastCounter: Int, val name: String? = null, val shared: Boolean = false)
+    data class TagInfo(val uid: String, val lastCounter: Int, val name: String? = null, val shared: Boolean = false, val icon: String? = null)
 
     data class Tap(val time: Instant, val status: String, val uid: String?, val counter: Int?, val actions: Int) {
         val ok: Boolean get() = status == "ok"
@@ -88,6 +89,7 @@ data class Snapshot(
         .put("tags", JSONObject().put("tags", JSONArray(tags.map {
             JSONObject().put("uid", it.uid).put("lastCounter", it.lastCounter)
                 .apply { if (it.shared) put("name", it.name ?: JSONObject.NULL) }
+                .apply { if (it.icon != null) put("icon", it.icon) }
         })))
         .put("taps", JSONObject().put("taps", JSONArray(taps.map {
             JSONObject().put("time", it.time.toString()).put("status", it.status).put("uid", it.uid ?: JSONObject.NULL)
@@ -105,7 +107,8 @@ data class Snapshot(
                     it.optJSONObject("backup")?.let { b -> Backup(b.nullableString("file"), b.nullableString("sheet")) })
             },
             tags = tags?.optJSONArray("tags").objects().map {
-                TagInfo(it.optString("uid"), it.optInt("lastCounter"), it.nullableString("name"), it.has("name"))
+                TagInfo(it.optString("uid"), it.optInt("lastCounter"), it.nullableString("name"), it.has("name"),
+                    it.nullableString("icon")?.ifEmpty { null })
             },
             taps = taps?.optJSONArray("taps").objects().mapNotNull {
                 val time = try {
@@ -184,6 +187,36 @@ object Words {
         else -> "${seconds / 60}m"
     }
 
+    /** A tag's name, or "Tag" and the end of its UID when it has none, as the dashboards name it. */
+    fun tagTitle(uid: String, name: String?): String = name?.ifBlank { null } ?: "Tag " + uid.takeLast(4)
+
+    /** The dashboards' word for a tap's result: Genuine, Copied link, Not genuine and so on. */
+    fun result(status: String): String = when (status) {
+        "ok" -> "Genuine"
+        "replay" -> "Copied link"
+        "rejected" -> "Not genuine"
+        "refused" -> "Not allowed"
+        "malformed" -> "Broken link"
+        else -> status.replaceFirstChar { it.uppercase() }
+    }
+
+    private val WEEKDAY = DateTimeFormatter.ofPattern("EEE", Locale.US)
+    private val MONTH_DAY = DateTimeFormatter.ofPattern("M/d", Locale.US)
+
+    /** Short times for the right of a row: "Now", "18 min", "2:35 AM", "Yesterday", "Mon", then "11/24". */
+    fun short(then: Instant, zone: ZoneId, now: Instant = Instant.now()): String {
+        val seconds = Duration.between(then, now).seconds
+        val days = Duration.between(then.atZone(zone).toLocalDate().atStartOfDay(), now.atZone(zone).toLocalDate().atStartOfDay()).toDays()
+        return when {
+            seconds < 60 -> "Now"
+            seconds < 3600 -> "${seconds / 60} min"
+            days == 0L -> TIME.format(then.atZone(zone))
+            days == 1L -> "Yesterday"
+            days < 6L -> WEEKDAY.format(then.atZone(zone))
+            else -> MONTH_DAY.format(then.atZone(zone))
+        }
+    }
+
     /** What a tap's status means, for the second line of a row. */
     fun tapDetail(tap: Snapshot.Tap): String = when (tap.status) {
         "ok" -> {
@@ -194,8 +227,8 @@ object Words {
             }
             if (tap.counter != null) "Tap #${tap.counter} · $actions" else actions.replaceFirstChar { it.uppercase() }
         }
-        "replay" -> "Replayed: this tap was used before"
-        "rejected" -> "Signature did not match"
+        "replay" -> "Copied link: this tap number was used before"
+        "rejected" -> "Not genuine: the signature didn't match"
         "malformed" -> "Not a Knura tap link"
         else -> tap.status.replaceFirstChar { it.uppercase() }
     }

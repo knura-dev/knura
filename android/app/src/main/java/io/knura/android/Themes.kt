@@ -7,10 +7,10 @@ import java.time.LocalDate
 /**
  * The app's themes, the same set as the self-hosted dashboard:
  *
- * - An everyday look: Default, Midnight (true black, always dark), Mono (no glow, solid cards) or
+ * - An everyday look: Default, Midnight (darker, always dark), Mono (no orange) or
  *   Your color (one of six accents; no green or red, which mean genuine and rejected).
- * - Holiday themes, shown by date when "Holiday themes by date" is on, or kept all year when picked.
- *   A holiday wins over the everyday look. Orange stays the accent and status colors never change.
+ * - Holiday themes, shown by date when "Holiday themes by date" is on, or kept all year when picked:
+ *   a tinted background and a small decoration on Home. Orange stays the accent and status colors never change.
  *
  * [Ui.color] asks [color] first, so every screen built with [Ui] follows the theme.
  */
@@ -97,18 +97,17 @@ object Themes {
 
     private fun holidayColor(h: Holidays.Holiday, id: Int, night: Boolean): Int? {
         val n = night || alwaysDark
-        val (bg, line, glow) = when (h) {
-            Holidays.Holiday.CHRISTMAS -> if (n) Triple(0xFF080D0CL, 0x26CFE6FFL, 0x4DF28C3AL) else Triple(0xFFF7FAF6L, 0xFFE2E8E3L, 0x2EE06B12L)
-            Holidays.Holiday.HALLOWEEN -> if (n) Triple(0xFF0B0912L, 0x26C8B4FFL, 0x5CF28C3AL) else Triple(0xFFFBF7FFL, 0xFFE8E2F2L, 0x33E06B12L)
-            Holidays.Holiday.THANKSGIVING -> if (n) Triple(0xFF0F0B08L, 0x24FFDCAAL, 0x57F28C3AL) else Triple(0xFFFFF6EAL, 0xFFEFE4D4L, 0x33E06B12L)
-            Holidays.Holiday.NEW_YEAR -> if (n) Triple(0xFF070A14L, 0x24FFE6B4L, 0x47F28C3AL) else Triple(0xFFF8F8FCL, 0xFFE3E5EEL, 0x2EE06B12L)
-            Holidays.Holiday.VALENTINE -> if (n) Triple(0xFF0F0A0EL, 0x24FFBEDCL, 0x4DF28C3AL) else Triple(0xFFFFF6F9L, 0xFFF1E1E8L, 0x2EE06B12L)
-            Holidays.Holiday.JULY4 -> if (n) Triple(0xFF070B16L, 0x24C8D7FFL, 0x4DF28C3AL) else Triple(0xFFF6F8FDL, 0xFFE0E5F1L, 0x2EE06B12L)
+        val (bg, line) = when (h) {
+            Holidays.Holiday.CHRISTMAS -> if (n) 0xFF080D0CL to 0x26CFE6FFL else 0xFFF7FAF6L to 0xFFE2E8E3L
+            Holidays.Holiday.HALLOWEEN -> if (n) 0xFF0B0912L to 0x26C8B4FFL else 0xFFFBF7FFL to 0xFFE8E2F2L
+            Holidays.Holiday.THANKSGIVING -> if (n) 0xFF0F0B08L to 0x24FFDCAAL else 0xFFFFF6EAL to 0xFFEFE4D4L
+            Holidays.Holiday.NEW_YEAR -> if (n) 0xFF070A14L to 0x24FFE6B4L else 0xFFF8F8FCL to 0xFFE3E5EEL
+            Holidays.Holiday.VALENTINE -> if (n) 0xFF0F0A0EL to 0x24FFBEDCL else 0xFFFFF6F9L to 0xFFF1E1E8L
+            Holidays.Holiday.JULY4 -> if (n) 0xFF070B16L to 0x24C8D7FFL else 0xFFF6F8FDL to 0xFFE0E5F1L
         }
         return when (id) {
             R.color.bg -> bg.toInt()
-            R.color.glass_line -> line.toInt()
-            R.color.glow -> glow.toInt()
+            R.color.line -> line.toInt()
             else -> null
         }
     }
@@ -118,30 +117,26 @@ object Themes {
         if (a.id == "orange") return null
         val main = if (night) a.dark else a.light
         return when (id) {
-            R.color.accent, R.color.accent_stroke, R.color.accent_text, R.color.code_text -> main
+            R.color.accent, R.color.accent_stroke, R.color.accent_text -> main
             R.color.on_accent -> if (night) c(0xFF0A0D12) else Color.WHITE
-            R.color.accent_tint -> withAlpha(main, if (night) 0x1F else 0x17)
-            R.color.accent_ring_1 -> withAlpha(main, 0x2E)
-            R.color.accent_ring_2 -> withAlpha(main, 0x66)
-            R.color.glow -> withAlpha(a.dark, if (night) 0x47 else 0x2E)
             else -> null
         }
     }
 
-    private val MONO_DARK = mapOf(R.color.bg to c(0xFF0C0C0D), R.color.glass to c(0xFF161618), R.color.glass_line to c(0x17FFFFFF),
-        R.color.glow to Color.TRANSPARENT, R.color.icon_bg to c(0x12FFFFFF), R.color.nav_bg to c(0xF2161618))
-    private val MONO_LIGHT = mapOf(R.color.bg to c(0xFFF4F4F5), R.color.glass to c(0xFFFFFFFF), R.color.glass_line to c(0xFFE4E6EA),
-        R.color.glow to Color.TRANSPARENT, R.color.nav_bg to c(0xF7FFFFFF))
+    /** Mono: no orange; the main action is white on dark, black on light. */
+    private val MONO_DARK = mapOf(R.color.accent to c(0xFFE8EDF3), R.color.accent_text to c(0xFFE8EDF3), R.color.accent_stroke to c(0xFFE8EDF3),
+        R.color.on_accent to c(0xFF0B0E13))
+    private val MONO_LIGHT = mapOf(R.color.accent to c(0xFF0B1220), R.color.accent_text to c(0xFF0B1220), R.color.accent_stroke to c(0xFF0B1220),
+        R.color.on_accent to Color.WHITE)
+    /** Midnight: darker than dark, and dark even when the phone is light, so every color is here. */
     private val MIDNIGHT = mapOf(
-        R.color.bg to c(0xFF000000), R.color.card to c(0xFF0A0A0C), R.color.line to c(0xFF15181D), R.color.line_strong to c(0xFF20252C),
-        R.color.fg to c(0xFFD5DCE4), R.color.muted to c(0xFF7E8996), R.color.soft to c(0xFFA8B1BC),
-        R.color.accent to c(0xFFE07F33), R.color.accent_text to c(0xFFE8A666), R.color.accent_stroke to c(0xFFE07F33),
-        R.color.accent_tint to c(0x1FE07F33), R.color.accent_ring_1 to c(0x2EE07F33), R.color.accent_ring_2 to c(0x66E07F33), R.color.on_accent to c(0xFF140A02),
-        R.color.ok to c(0xFF3FC98B), R.color.ok_text to c(0xFF3FC98B), R.color.ok_tint to c(0x1A3FC98B),
-        R.color.bad to c(0xFFF07070), R.color.bad_text to c(0xFFF07070), R.color.bad_tint to c(0x1FF07070),
-        R.color.term to c(0xFF050608), R.color.code_text to c(0xFFE8A666), R.color.logo_core to c(0xFFD5DCE4), R.color.ripple to c(0x24FFFFFF),
-        R.color.glass to c(0x09FFFFFF), R.color.glass_line to c(0x14FFFFFF), R.color.icon_bg to c(0x0FFFFFFF), R.color.nav_bg to c(0xE6080809),
-        R.color.glow to c(0x1FF28C3A), R.color.glow_ok to c(0x2A3FC98B), R.color.glow_bad to c(0x26F07070),
+        R.color.bg to c(0xFF05070A), R.color.card to c(0xFF0B0F15), R.color.s2 to c(0xFF10141B), R.color.s3 to c(0xFF161B23),
+        R.color.line to c(0xFF171C24), R.color.line_strong to c(0xFF222933), R.color.icon_bg to c(0xFF161B23),
+        R.color.fg to c(0xFFD5DCE4), R.color.soft to c(0xFFA8B1BC), R.color.muted to c(0xFF7E8996),
+        R.color.accent to c(0xFFE07F33), R.color.accent_stroke to c(0xFFE07F33), R.color.accent_text to c(0xFFE8A666), R.color.on_accent to c(0xFF140A02),
+        R.color.ok to c(0xFF3FC98B), R.color.ok_text to c(0xFF3FC98B), R.color.bad to c(0xFFF07070), R.color.bad_text to c(0xFFF07070),
+        R.color.warn to c(0xFFE9B44C), R.color.bar to c(0xFF3A4350), R.color.nav_bg to c(0xFF080B10), R.color.ripple to c(0x1FFFFFFF),
+        R.color.scrim to c(0x99000000),
     )
 
     private fun c(argb: Long): Int = argb.toInt()

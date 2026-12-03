@@ -1,36 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Dark colors, from the knura.io site and logo (site/styles.css). -->
+<!-- Dark colors, the same as the dashboards' flat look (2026-12). -->
 <resources>
-    <color name="bg">#0A0D12</color>
-    <color name="card">#121821</color>
-    <color name="line">#1F2833</color>
-    <color name="line_strong">#2C3846</color>
+    <color name="bg">#0B0E13</color>
+    <color name="card">#11151C</color>
+    <color name="s2">#161B23</color>
+    <color name="s3">#1C222B</color>
+    <color name="line">#1F2630</color>
+    <color name="line_strong">#2A323E</color>
     <color name="fg">#E8EDF3</color>
-    <color name="muted">#8B97A6</color>
+    <color name="soft">#AEB8C4</color>
+    <color name="muted">#7D8896</color>
     <color name="accent">#F28C3A</color>
     <color name="on_accent">#160B02</color>
-    <color name="accent_text">#F28C3A</color>
+    <color name="accent_text">#FFB86B</color>
+    <color name="ok">#3FCB8A</color>
+    <color name="bad">#F07171</color>
+    <color name="warn">#E9B44C</color>
+    <color name="bar">#4A5463</color>
+    <color name="nav_bg">#0F131A</color>
+    <color name="ripple">#1FFFFFFF</color>
+    <color name="scrim">#80000000</color>
+    <color name="ok_text">#3FCB8A</color>
+    <color name="bad_text">#F07171</color>
     <color name="accent_stroke">#F28C3A</color>
-    <color name="accent_tint">#1FF28C3A</color>
-    <color name="accent_ring_1">#2EF28C3A</color>
-    <color name="accent_ring_2">#66F28C3A</color>
-    <color name="ok">#4ADE9B</color>
-    <color name="ok_text">#4ADE9B</color>
-    <color name="ok_tint">#1F4ADE9B</color>
-    <color name="bad">#F87171</color>
-    <color name="bad_text">#F87171</color>
-    <color name="bad_tint">#1FF87171</color>
-    <color name="term">#070A0E</color>
-    <color name="code_text">#FFB86B</color>
-    <color name="logo_core">#E5ECF0</color>
-    <color name="ripple">#29FFFFFF</color>
-    <!-- The redesign (2026-10-31): see-through cards, the bottom menu and softer text. -->
-    <color name="glass">#0EFFFFFF</color>
-    <color name="glass_line">#17FFFFFF</color>
-    <color name="soft">#B7C0CB</color>
-    <color name="icon_bg">#14FFFFFF</color>
-    <color name="nav_bg">#D1161B23</color>
-    <color name="glow">#47F28C3A</color>
-    <color name="glow_ok">#334ADE9B</color>
-    <color name="glow_bad">#2EF87171</color>
+    <color name="icon_bg">#1C222B</color>
 </resources>

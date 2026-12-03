@@ -14,10 +14,10 @@
     </plurals>
     <string name="knura_keys">Tag already has Knura keys</string>
     <string name="cancel">Cancel</string>
-    <string name="hold_title">Hold a tag to the back</string>
-    <string name="hold_hint">Keep it still until you see the result.</string>
-    <string name="step_unlocked">Unlocked</string>
-    <string name="close">Close</string>
+    <string name="hold_title">Hold a tag to the back of your phone</string>
+    <string name="hold_found">Tag found. Keep it still</string>
+    <string name="hold_hint">Near the camera works best.</string>
+        <string name="close">Close</string>
     <string name="what_knurd_did">What knurd did</string>
     <string name="copy_details">Copy details</string>
     <string name="try_again">Try again</string>
@@ -25,7 +25,7 @@
     <string name="widget_last_tap_label">LAST TAP</string>
     <string name="widget_today_label">TODAY</string>
     <string name="widget_last_tap_name">Knura last tap</string>
-    <string name="widget_last_tap_description">Your newest tap and whether it was verified</string>
+    <string name="widget_last_tap_description">Your newest tap and whether it was genuine</string>
     <string name="widget_check_name">Knura check a tap</string>
     <string name="widget_check_description">One touch to check a tag</string>
     <string name="widget_today_name">Knura today</string>

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Android app 0.12.0, a new look**: the app now matches the redesigned dashboards. It is built
+  from Material components (app bar, navigation bar, cards, chips, switches, sheets and dialogs)
+  with one type scale in Inter and JetBrains Mono, which now ship inside the app, flat grey cards
+  instead of the orange glow, and orange only for the **Check a tap** button. Holding a tag
+  happens in a sheet that slides up over the page you were on, and results get a calm page of
+  their own, with **Name this tag** after setting one up. Tags show the icon picked for them on
+  the dashboard, the Tags tab has a search field, a tag's page has taps per day for 14 days, and
+  tapping any tap shows its details. Taps use the dashboards' words: **Genuine**, **Copied link**
+  and **Not genuine** (the last two are **stopped**), in the app, its notifications and its
+  widgets. A tag with no name shows as "Tag" and the end of its UID, as on the dashboards. The
+  walkthrough's examples are now a desk, a shelf or a lamp.
 - **New dashboard look**: the dashboard now matches the new setup page, with flat panels, a
   labeled sidebar (a menu on phones) and the Inter and JetBrains Mono fonts bundled in knurd.
   Home shows four numbers with the change since the period before, taps per day with stopped taps

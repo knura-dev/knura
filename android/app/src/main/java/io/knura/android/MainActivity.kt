@@ -1,7 +1,6 @@
 package io.knura.android
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -10,9 +9,6 @@ import android.content.SharedPreferences
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
@@ -21,30 +17,48 @@ import android.nfc.Tag
 import android.nfc.tech.IsoDep
 import android.os.Bundle
 import android.os.CancellationSignal
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
+import android.view.Menu
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
+import androidx.appcompat.widget.Toolbar
+import androidx.core.view.ViewCompat
+import com.google.android.material.appbar.MaterialToolbar
+import com.google.android.material.bottomnavigation.BottomNavigationView
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+import com.google.android.material.navigation.NavigationBarView
+import com.google.android.material.shape.ShapeAppearanceModel
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import io.knura.android.Ui.Companion.MATCH
 import io.knura.android.Ui.Companion.WRAP
 import java.io.IOException
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import java.util.concurrent.Executors
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,9 +67,10 @@ import org.json.JSONObject
  * Pair with knurd, pick what to do, unlock, hold a tag to the phone. The phone only relays: knurd
  * sends each command for the tag and checks every reply, and the tag's keys never reach the phone.
  *
- * The screens are built in code ([Ui]) and redrawn from the activity's state by [render]. Home,
- * Tags, Taps and Server share the bottom menu; welcome, pairing and the scan screen sit on the
- * moving orange background ([GlowView]) with the animated mark ([MarkView]).
+ * The screens are built in code with Material components ([Ui]) and redrawn from the activity's
+ * state by [render]. Home, Tags, Taps and Server (Account for a hosted account) share the bottom
+ * navigation bar and the Check a tap button; holding a tag happens in a bottom sheet over the page
+ * it started from, and results get a page of their own.
  */
 class MainActivity : Activity() {
     /** What the app can do, with knurd's name for each and the words the screens use for it. */
@@ -75,7 +90,8 @@ class MainActivity : Activity() {
     /** What the app knows about reaching the server. */
     private enum class Link { UNKNOWN, ONLINE, OFFLINE }
 
-    private data class Shown(val label: String, val result: TagResults.Result, val log: String, val again: String?)
+    /** A result page; [neutral] for results that are neither good nor bad news, like Tag info. */
+    private data class Shown(val label: String, val result: TagResults.Result, val log: String, val again: String?, val neutral: Boolean = false)
 
     private lateinit var ui: Ui
     private lateinit var vault: TokenVault
@@ -101,7 +117,11 @@ class MainActivity : Activity() {
      * time. Kept only while the app is on screen. Tag sessions still ask to unlock every time.
      */
     @Volatile private var session: KnurdClient? = null
+    /** The Taps tab's filter: all, genuine or stopped. */
     private var tapFilter = 0
+    /** What the Tags tab's search field holds, and the list it filters. */
+    private var tagQuery = ""
+    private var tagListHolder: LinearLayout? = null
 
     /** The tag the tag screen shows, and the tab it was opened from. */
     private var openTag: String? = null
@@ -141,15 +161,17 @@ class MainActivity : Activity() {
     private var packCard: ClaimCodes.Claim? = null
     private var packClaimed = 0
 
-    // The scan screen's changing parts, kept so a fold or unfold redraws it as it was.
+    // The hold-a-tag sheet's changing parts, kept so a fold or unfold redraws it as it was, and the
+    // page under it.
+    private var holdUnder = Screen.HOME
+    private var holdSheet: BottomSheetDialog? = null
     private var holdTitle = ""
     private var holdHint = ""
     private var holdHintBad = false
     private var holdFound = false
-    private val holdSteps = arrayOf(Step.DONE, Step.ACTIVE, Step.PENDING)
     private var holdTitleView: TextView? = null
     private var holdHintView: TextView? = null
-    private var holdStepsView: LinearLayout? = null
+    private var holdRing: PulseRing? = null
 
     private var shown: Shown? = null
     private var resultFelt = false
@@ -168,7 +190,7 @@ class MainActivity : Activity() {
         notes = Note.listFromJson(prefs.getString("notes", null))
         pendingTap = intent?.action == Widgets.ACTION_CHECK_TAP && savedInstanceState == null
 
-        // Draw behind the status and navigation bars, so the orange glow reaches the top of the screen.
+        // Draw behind the status and navigation bars; the app bar and the navigation bar pad themselves.
         window.setDecorFitsSystemWindows(false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
@@ -196,7 +218,6 @@ class MainActivity : Activity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         // Folding or unfolding the phone, or a light/dark switch: the manifest keeps the activity, so redraw.
-        ui = Ui(this)
         render()
     }
 
@@ -258,6 +279,8 @@ class MainActivity : Activity() {
         get() = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES || Themes.alwaysDark
     private val zone: ZoneId get() = ZoneId.systemDefault()
     private val hosted: Boolean get() = vault.url?.contains("/o/") == true
+    /** "your server" or "your account", for sentences. */
+    private val where: String get() = if (hosted) "your account" else "your server"
 
     private fun go(to: Screen) {
         if (to != screen) notice = null
@@ -269,896 +292,889 @@ class MainActivity : Activity() {
     private fun render() {
         if (!::root.isInitialized) return
         Themes.load(prefs, LocalDate.now(zone))
+        ui = Ui(this)
         holdTitleView = null
         holdHintView = null
-        holdStepsView = null
+        holdRing = null
+        tagListHolder = null
         root.removeAllViews()
-        val page = when (screen) {
-            Screen.WELCOME -> welcome()
-            Screen.PAIRING -> pairing()
-            Screen.HOME -> home()
-            Screen.TAGS -> tags()
-            Screen.TAPS -> taps()
-            Screen.SERVER -> server()
-            Screen.HOLD -> hold()
-            Screen.RESULT -> result()
-            Screen.TAG -> tagDetail()
-            Screen.NOTES -> notifications()
-            Screen.SETTINGS -> settings()
-            Screen.WALK -> walk()
-        }
-        root.addView(page, FrameLayout.LayoutParams(MATCH, MATCH))
-        if (screen in TABS) {
-            root.addView(View(this).apply {
-                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                    intArrayOf(Color.TRANSPARENT, ui.color(R.color.bg) and 0x00FFFFFF or 0xEB000000.toInt()))
-            }, FrameLayout.LayoutParams(MATCH, ui.dp(110) + bottomInset, Gravity.BOTTOM))
-            root.addView(navBar(), FrameLayout.LayoutParams(if (wide) ui.dp(420) else MATCH, WRAP,
-                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = bottomInset + ui.dp(20)
-                leftMargin = ui.dp(16)
-                rightMargin = ui.dp(16)
-            })
-        }
-        val darkPage = screen == Screen.WELCOME || screen == Screen.PAIRING || screen == Screen.HOLD || screen == Screen.WALK
+        root.setBackgroundColor(ui.color(R.color.bg))
+        val shownScreen = if (screen == Screen.HOLD) holdUnder else screen
+        root.addView(page(shownScreen), FrameLayout.LayoutParams(MATCH, MATCH))
+        if (screen == Screen.HOLD) showHoldSheet() else closeHoldSheet()
         val lightBars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if (darkPage || night) 0 else lightBars, lightBars)
+        window.insetsController?.setSystemBarsAppearance(if (night) 0 else lightBars, lightBars)
     }
 
-    /** A tab's page: the background with a faint orange glow at the top, and a scrolling column. */
-    private fun tabPage(glow: Int = R.color.glow, fill: (LinearLayout) -> Unit): View {
-        val page = FrameLayout(this)
-        val season = Themes.season(ui.night)
-        val layers = mutableListOf<android.graphics.drawable.Drawable>(ColorDrawable(ui.color(R.color.bg)), GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            colors = intArrayOf(ui.color(glow), Color.TRANSPARENT)
-            gradientRadius = resources.displayMetrics.widthPixels * if (wide) 0.45f else 0.85f
-            setGradientCenter(if (wide) 0.25f else 0.5f, 0f)
-        })
-        // A holiday theme adds its own color as a second glow in the lower corner.
-        if (season != null) layers += GradientDrawable().apply {
-            gradientType = GradientDrawable.RADIAL_GRADIENT
-            colors = intArrayOf(season.glow2, Color.TRANSPARENT)
-            gradientRadius = resources.displayMetrics.widthPixels * if (wide) 0.5f else 0.95f
-            setGradientCenter(1f, 1f)
+    private fun page(s: Screen): View = when (s) {
+        Screen.WELCOME -> welcome()
+        Screen.PAIRING -> pairing()
+        Screen.HOME -> home()
+        Screen.TAGS -> tags()
+        Screen.TAPS -> taps()
+        Screen.SERVER -> server()
+        Screen.RESULT -> result()
+        Screen.TAG -> tagDetail()
+        Screen.NOTES -> notifications()
+        Screen.SETTINGS -> settings()
+        Screen.WALK -> walk()
+        Screen.HOLD -> home()
+    }
+
+    /**
+     * The 56dp top app bar: the Knura mark or a back (or close) button, the title, and [actions].
+     * Built on MaterialToolbar so it reads as an app bar to TalkBack.
+     */
+    private fun appBar(title: String, back: (() -> Unit)? = null, close: Boolean = false, actions: List<View> = emptyList(),
+                       titleSp: Float = 20f, titleColor: Int = ui.color(R.color.fg)): View {
+        val bar = MaterialToolbar(this)
+        bar.setBackgroundColor(ui.color(R.color.bg))
+        bar.setContentInsetsRelative(0, 0)
+        bar.setPadding(0, topInset, 0, 0)
+        val row = ui.horizontal(4)
+        row.setPadding(if (back == null) ui.dp(16) else ui.dp(4), 0, ui.dp(8), 0)
+        if (back == null) {
+            row.addView(LogoMark(this, ui.color(R.color.accent), ui.color(R.color.fg)), ui.lp(ui.dp(24), ui.dp(24), end = 8))
+        } else {
+            row.addView(ui.iconButton(if (close) R.drawable.ic_k_x else R.drawable.ic_k_back, if (close) getString(R.string.close) else "Back",
+                ui.color(R.color.fg)) { back() })
         }
-        page.background = LayerDrawable(layers.toTypedArray())
-        val holiday = Themes.active.holiday
-        if (season != null && holiday != null) page.addView(ParticlesView(this, holiday, season), FrameLayout.LayoutParams(MATCH, MATCH))
-        // No fillViewport here: stretching the column to the screen made the action tiles grow to fill it.
-        val scroll = ScrollView(this).apply { clipToPadding = false }
+        val words = ui.singleLine(ui.text(title, titleSp, titleColor, if (titleSp >= 17f) 600 else 500)).apply {
+            isAccessibilityHeading = true
+        }
+        row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = ui.dp(4) })
+        for (a in actions) row.addView(a)
+        bar.addView(row, Toolbar.LayoutParams(MATCH, ui.dp(56)))
+        bar.layoutParams = LinearLayout.LayoutParams(MATCH, ui.dp(56) + topInset)
+        return bar
+    }
+
+    /** The bell and the avatar (or settings) on the tabs' app bars. */
+    private fun topActions(): List<View> {
+        val unread = notes.count { it.unread }
+        val bell = ui.iconButton(R.drawable.ic_k_bell, if (unread > 0) "Notifications, $unread new" else "Notifications") { openNotes() }
+        if (unread > 0) {
+            bell.addView(View(this).apply { background = ui.oval(ui.color(R.color.accent), ui.color(R.color.bg)) },
+                FrameLayout.LayoutParams(ui.dp(9), ui.dp(9), Gravity.TOP or Gravity.END).apply { topMargin = ui.dp(8); rightMargin = ui.dp(9) })
+        }
+        val name = prefs.getString("name", null)
+        val me: View = if (name.isNullOrBlank()) {
+            ui.iconButton(R.drawable.ic_k_gear, "Settings") { openSettings() }
+        } else {
+            FrameLayout(this).apply {
+                addView(ui.text(name.take(1).uppercase(), 13f, ui.color(R.color.fg), 600).apply {
+                    gravity = Gravity.CENTER
+                    background = ui.oval(ui.color(R.color.line_strong))
+                }, FrameLayout.LayoutParams(ui.dp(32), ui.dp(32), Gravity.CENTER))
+                contentDescription = "Settings"
+                background = ui.ripple(20f)
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { openSettings() }
+                layoutParams = LinearLayout.LayoutParams(ui.dp(40), ui.dp(40))
+            }
+        }
+        return listOf(bell, me)
+    }
+
+    /** A scrolling column, narrow and centered on a wide screen. */
+    private fun scroller(fill: (LinearLayout) -> Unit, bottomDp: Int, sideDp: Int = 16, topDp: Int = 4): ScrollView {
+        val scroll = ScrollView(this).apply {
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+        }
         val column = ui.vertical()
-        val side = if (wide) ui.dp(32) else ui.dp(20)
-        column.setPadding(side, topInset + ui.dp(12), side, bottomInset + ui.dp(if (screen in TABS) 120 else 28))
+        column.setPadding(ui.dp(sideDp), ui.dp(topDp), ui.dp(sideDp), ui.dp(bottomDp))
         fill(column)
-        scroll.addView(column, FrameLayout.LayoutParams(MATCH, WRAP))
-        page.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+        val holder = FrameLayout(this)
+        holder.addView(column, FrameLayout.LayoutParams(if (wide) ui.dp(640) else MATCH, WRAP, Gravity.CENTER_HORIZONTAL))
+        scroll.addView(holder, FrameLayout.LayoutParams(MATCH, WRAP))
+        return scroll
+    }
+
+    /**
+     * A tab: app bar, an optional fixed [header] (search or chips), the scrolling column, the
+     * Check a tap button and the bottom navigation bar.
+     */
+    private fun tabPage(title: String, actions: List<View> = topActions(), header: View? = null, fill: (LinearLayout) -> Unit): View {
+        val page = ui.vertical()
+        page.addView(appBar(title, actions = actions))
+        if (header != null) page.addView(header, ui.lp())
+        val body = FrameLayout(this)
+        body.addView(scroller(fill, bottomDp = 104, topDp = if (header == null) 4 else 0), FrameLayout.LayoutParams(MATCH, MATCH))
+        body.addView(checkButton(), FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).apply {
+            rightMargin = ui.dp(16)
+            bottomMargin = ui.dp(16)
+        })
+        page.addView(body, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        page.addView(navBar())
         return page
     }
 
-    /** The dark page with the moving orange glow, for welcome, pairing and the scan screen. */
-    private fun glowPage(fill: (LinearLayout) -> Unit): View {
-        val page = FrameLayout(this)
-        page.addView(GlowView(this), FrameLayout.LayoutParams(MATCH, MATCH))
-        val scroll = ScrollView(this).apply { isFillViewport = true }
+    /** A page off a tab, with a back (or close) button: a tag, notifications, settings, a result. */
+    private fun subPage(title: String, back: () -> Unit, close: Boolean = false, actions: List<View> = emptyList(),
+                        titleSp: Float = 18f, titleColor: Int = ui.color(R.color.fg), fill: (LinearLayout) -> Unit): View {
+        val page = ui.vertical()
+        page.addView(appBar(title, back, close, actions, titleSp, titleColor))
+        page.addView(scroller(fill, bottomDp = 24 + (bottomInset / resources.displayMetrics.density).toInt()),
+            LinearLayout.LayoutParams(MATCH, 0, 1f))
+        return page
+    }
+
+    /**
+     * A full-height step of a flow (welcome, pairing, walkthrough, a result): the column fills the
+     * screen, so a [Ui.space] with a weight pushes the buttons to the bottom.
+     */
+    private fun flowPage(bar: View?, fill: (LinearLayout) -> Unit): View {
+        val page = ui.vertical()
+        if (bar != null) page.addView(bar) else page.addView(ui.space(), LinearLayout.LayoutParams(1, topInset))
+        val scroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
         val column = ui.vertical()
-        column.setPadding(ui.dp(20), topInset + ui.dp(12), ui.dp(20), bottomInset + ui.dp(24))
+        column.setPadding(ui.dp(24), ui.dp(8), ui.dp(24), bottomInset + ui.dp(24))
         fill(column)
         val holder = FrameLayout(this)
         holder.addView(column, FrameLayout.LayoutParams(if (wide) ui.dp(560) else MATCH, MATCH, Gravity.CENTER_HORIZONTAL))
         scroll.addView(holder, FrameLayout.LayoutParams(MATCH, MATCH))
-        page.addView(scroll, FrameLayout.LayoutParams(MATCH, MATCH))
+        page.addView(scroll, LinearLayout.LayoutParams(MATCH, 0, 1f))
         return page
     }
 
-    /** Narrow content in the middle of a wide screen, for the tabs that are a single list. */
-    private fun centered(column: LinearLayout): LinearLayout {
-        if (!wide) return column
-        val inner = ui.vertical()
-        column.addView(inner, ui.lp(width = ui.dp(560), gravity = Gravity.CENTER_HORIZONTAL))
-        return inner
+    private fun checkButton(): View = ExtendedFloatingActionButton(this).apply {
+        text = getString(R.string.check_a_tap)
+        isAllCaps = false
+        typeface = ui.font(600)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+        icon = getDrawable(R.drawable.ic_k_nfc)
+        iconSize = ui.dp(22)
+        iconTint = ui.csl(ui.color(R.color.on_accent))
+        setTextColor(ui.color(R.color.on_accent))
+        backgroundTintList = ui.csl(ui.color(R.color.accent))
+        rippleColor = ui.csl(Themes.withAlpha(ui.color(R.color.on_accent), 0x29))
+        shapeAppearanceModel = ShapeAppearanceModel.builder().setAllCornerSizes(ui.dp(16).toFloat()).build()
+        setOnClickListener { start(Action.TAP) }
     }
 
     private fun navBar(): View {
-        val bar = ui.horizontal(10)
-        val pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(ui.dp(8), 0, ui.dp(8), 0)
-            background = ui.rounded(ui.color(R.color.nav_bg), 32f, ui.color(R.color.glass_line))
-            elevation = ui.dp(6).toFloat()
-        }
+        val nav = BottomNavigationView(this)
         val items = listOf(
-            Triple(Screen.HOME, R.drawable.ic_ui_home, "Home"),
-            Triple(Screen.TAGS, R.drawable.ic_ui_grid, "Tags"),
-            Triple(Screen.TAPS, R.drawable.ic_ui_activity, "Taps"),
-            Triple(Screen.SERVER, R.drawable.ic_ui_server, "Server"),
+            Triple(Screen.HOME, R.drawable.ic_k_home, "Home"),
+            Triple(Screen.TAGS, R.drawable.ic_k_tag, "Tags"),
+            Triple(Screen.TAPS, R.drawable.ic_k_activity, "Taps"),
+            Triple(Screen.SERVER, if (hosted) R.drawable.ic_k_cloud else R.drawable.ic_k_server, if (hosted) "Account" else "Server"),
         )
-        items.forEachIndexed { i, (target, icon, label) ->
-            if (i > 0) pill.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(0, 1, 1f))
-            val active = target == screen
-            val button = ui.circleButton(icon, label, 48,
-                fill = if (active) ui.color(R.color.fg) else Color.TRANSPARENT,
-                tint = if (active) ui.color(R.color.bg) else ui.color(R.color.muted), stroke = null) { go(target) }
-            button.isSelected = active
-            if (active) button.stateDescription = "Selected"
-            pill.addView(button)
+        items.forEachIndexed { i, (_, icon, label) -> nav.menu.add(Menu.NONE, i + 1, i, label).setIcon(icon) }
+        nav.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
+        nav.setBackgroundColor(ui.color(R.color.nav_bg))
+        nav.elevation = 0f
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        val tint = ColorStateList(states, intArrayOf(ui.color(R.color.fg), ui.color(R.color.muted)))
+        nav.itemIconTintList = tint
+        nav.itemTextColor = tint
+        nav.itemActiveIndicatorColor = ui.csl(ui.color(R.color.s3))
+        nav.itemRippleColor = ui.csl(ui.color(R.color.ripple))
+        nav.setItemTextAppearanceActive(R.style.TextAppearance_Knura_Label)
+        nav.setItemTextAppearanceInactive(R.style.TextAppearance_Knura_Label)
+        val current = items.indexOfFirst { it.first == screen }
+        if (current >= 0) nav.selectedItemId = current + 1
+        nav.setOnItemSelectedListener { item ->
+            go(items[item.itemId - 1].first)
+            true
         }
-        bar.addView(pill, LinearLayout.LayoutParams(0, ui.dp(64), 1f))
-        val fab = ui.circleButton(R.drawable.ic_ui_tap, "Check a tap", 64, fill = ui.color(R.color.accent),
-            tint = ui.color(R.color.on_accent), stroke = null) { start(Action.TAP) }
-        fab.elevation = ui.dp(8).toFloat()
-        val season = Themes.season(ui.night)
-        if (season == null) {
-            bar.addView(fab)
-        } else {
-            // A holiday theme hangs small lights around the tap button.
-            val holder = FrameLayout(this).apply { clipChildren = false }
-            holder.addView(RingView(this, season), FrameLayout.LayoutParams(ui.dp(92), ui.dp(92), Gravity.CENTER))
-            holder.addView(fab, FrameLayout.LayoutParams(ui.dp(64), ui.dp(64), Gravity.CENTER))
-            bar.clipChildren = false
-            bar.addView(holder, LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)))
-        }
-        return bar
+        nav.setOnItemReselectedListener { }
+        // The app sets the bottom inset itself, so the bar lines up with the rest of the page.
+        ViewCompat.setOnApplyWindowInsetsListener(nav, null)
+        nav.setPadding(0, 0, 0, bottomInset)
+        val box = ui.vertical()
+        box.addView(ui.line(), ui.lp(height = 1))
+        box.addView(nav, ui.lp())
+        return box
+    }
+
+    /** A short message at the top of a page: what just happened, or what went wrong. */
+    private fun noticeLine(col: LinearLayout) {
+        val text = notice ?: if (nfc == null) "This phone has no NFC, so it can't talk to tags." else null
+        if (text.isNullOrEmpty()) return
+        val bad = noticeBad || nfc == null
+        val card = if (bad) ui.alertCard(ui.color(R.color.bad), null) else ui.card()
+        val row = ui.horizontal(12).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12)) }
+        if (bad) row.addView(ui.dot(ui.color(R.color.bad)))
+        row.addView(ui.text(text, 14f, ui.color(R.color.fg)).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        row.addView(ui.iconButton(R.drawable.ic_k_x, "Dismiss", ui.color(R.color.muted)) {
+            notice = null
+            render()
+        })
+        ui.inside(card).addView(row)
+        col.addView(card, ui.lp(top = 8, bottom = 4))
     }
 
     // ---------------------------------------------------------------- welcome and pairing
 
-    private fun welcome(): View = glowPage { col ->
-        val top = ui.horizontal()
-        top.addView(darkPill().apply {
-            addView(MarkView(this@MainActivity, MarkView.Mode.STILL, showTile = false), LinearLayout.LayoutParams(ui.dp(26), ui.dp(26)))
-            addView(ui.text("Knura", 18f, ON_DARK, 700).apply { letterSpacing = -0.02f }, ui.lp(WRAP, WRAP, start = 8))
-            setPadding(ui.dp(6), ui.dp(6), ui.dp(14), ui.dp(6))
-        })
-        top.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(darkPill().apply {
-            addView(View(this@MainActivity).apply { background = ui.oval(ON_DARK_MUTED) }, LinearLayout.LayoutParams(ui.dp(7), ui.dp(7)))
-            addView(ui.text("Not paired", 13f, ON_DARK, 600), ui.lp(WRAP, WRAP, start = 6))
-            setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
-        })
+    private fun welcome(): View = flowPage(null) { col ->
+        val top = ui.horizontal(10)
+        top.addView(LogoMark(this, ui.color(R.color.accent), ui.color(R.color.fg)), LinearLayout.LayoutParams(ui.dp(28), ui.dp(28)))
+        top.addView(ui.text("Knura", 17f, ui.color(R.color.fg), 600), LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(ui.pill("Not paired"))
         col.addView(top, ui.lp(height = ui.dp(48)))
-        col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f).apply { height = 0 })
-        col.addView(MarkView(this, MarkView.Mode.STILL), ui.lp(ui.dp(210), ui.dp(210), gravity = Gravity.CENTER_HORIZONTAL))
-        col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
-        col.addView(kicker("Welcome"))
-        col.addView(ui.text("Pair this phone with your server", 32f, ON_DARK, 800).apply { letterSpacing = -0.025f }, ui.lp(top = 10))
-        col.addView(ui.text("Your keys stay on knurd. The phone only passes messages between it and the tag.", 15.5f, ON_DARK_SOFT)
-            .apply { setLineSpacing(0f, 1.25f) }, ui.lp(top = 10))
+        col.addView(LogoMark(this, ui.color(R.color.accent), ui.color(R.color.fg)),
+            ui.lp(ui.dp(120), ui.dp(120), top = 24, bottom = 8, gravity = Gravity.CENTER_HORIZONTAL))
+        col.addView(ui.text("Pair this phone", 26f, ui.color(R.color.fg), 600).apply { isAccessibilityHeading = true }, ui.lp(top = 16))
+        col.addView(ui.text("With your own Knura server, or a hosted account. Your keys stay there. The phone only passes messages to the tag.",
+            15f, ui.color(R.color.soft)), ui.lp(top = 10))
 
-        val card = ui.vertical(14).apply {
-            background = darkGlass()
-            setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
-        }
-        val first = ui.horizontal(12).apply { gravity = Gravity.TOP }
-        first.addView(stepNumber(1))
+        val first = ui.horizontal(12).apply { gravity = Gravity.TOP; setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
+        first.addView(stepNumber(1, Step.PENDING))
         val firstText = ui.vertical(8)
-        firstText.addView(ui.text("On your Knura's setup page, choose My Android phone and Show pairing code. Or, in a terminal on that computer, run", 14f, ON_DARK))
-        firstText.addView(ui.text("$ knurctl admin pair-phone <name>", 12.5f, Color.parseColor("#D5DDE6"), mono = true).apply {
-            background = ui.rounded(Color.parseColor("#070A0E"), 12f)
-            setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-            setTextIsSelectable(true)
-        }, ui.lp())
+        firstText.addView(ui.text("On your Knura dashboard, open Phones and choose Pair a phone. Or, in a terminal on that computer, run:",
+            14f, ui.color(R.color.fg)))
+        firstText.addView(codeBox("knurctl admin pair-phone <name>"))
         first.addView(firstText, LinearLayout.LayoutParams(0, WRAP, 1f))
-        card.addView(first)
-        val second = ui.horizontal(12)
-        second.addView(stepNumber(2))
-        second.addView(ui.text("Scan the QR code it shows. The phone must be on the same Wi-Fi.", 14f, ON_DARK))
-        card.addView(second)
-        col.addView(card, ui.lp(top = 20))
-
-        col.addView(ui.button("Scan pairing code", Ui.Kind.ORANGE) { scanPairingCode() }.apply {
-            setCompoundDrawablesRelativeWithIntrinsicBounds(tinted(R.drawable.ic_ui_qr, Color.parseColor("#160B02")), null, null, null)
-            compoundDrawablePadding = ui.dp(8)
-        }, ui.lp(top = 16))
-        col.addView(ui.text("Using a hosted account? Pair a phone on its account page and scan that code instead.", 13f, ON_DARK_MUTED)
-            .apply { gravity = Gravity.CENTER }, ui.lp(top = 12))
-        noticeLine(col, onDark = true)
+        val second = ui.horizontal(12).apply { gravity = Gravity.TOP; setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
+        second.addView(stepNumber(2, Step.PENDING))
+        second.addView(ui.text("Scan the code it shows. For your own server, be on the same Wi-Fi. A hosted account shows its code under Phones too.",
+            14f, ui.color(R.color.fg)), LinearLayout.LayoutParams(0, WRAP, 1f))
+        col.addView(ui.card(listOf(first, second)), ui.lp(top = 20))
+        noticeLine(col)
+        col.addView(ui.space(16, 1f), LinearLayout.LayoutParams(1, 0, 1f).apply { height = ui.dp(16) })
+        col.addView(ui.button("Scan pairing code", icon = R.drawable.ic_k_qr, full = true) { scanPairingCode() }, ui.lp(top = 16))
     }
 
-    private fun pairing(): View = glowPage { col ->
-        val top = ui.horizontal()
-        top.addView(ui.circleButton(R.drawable.ic_ui_back, "Cancel pairing", 44, fill = DARK_PILL, tint = ON_DARK, stroke = null) {
-            showHome(null)
-        })
-        top.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(darkPill().apply {
-            addView(ui.text("Pairing", 14f, ON_DARK, 600))
-            setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8))
-        })
-        top.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(ui.space(), LinearLayout.LayoutParams(ui.dp(44), 1))
-        col.addView(top, ui.lp(height = ui.dp(48)))
+    private fun pairing(): View = flowPage(null) { col ->
         col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
-        col.addView(MarkView(this, MarkView.Mode.CONNECTING), ui.lp(ui.dp(260), ui.dp(260), gravity = Gravity.CENTER_HORIZONTAL))
-        col.addView(ui.text(if (pairHosted) "Connecting to your account" else "Connecting to your server", 28f, ON_DARK, 800).apply {
+        col.addView(LogoMark(this, ui.color(R.color.accent), ui.color(R.color.fg)),
+            ui.lp(ui.dp(96), ui.dp(96), top = 24, bottom = 8, gravity = Gravity.CENTER_HORIZONTAL))
+        col.addView(ui.text(if (pairHosted) "Connecting to your account" else "Connecting to your server", 26f, ui.color(R.color.fg), 600).apply {
             gravity = Gravity.CENTER
-            letterSpacing = -0.025f
-        }, ui.lp(top = 8))
-        col.addView(ui.singleLine(ui.text(pairUrl.removePrefix("https://"), 13.5f, ON_DARK_ACCENT, mono = true), middle = true).apply {
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }, ui.lp(top = 16))
+        col.addView(ui.singleLine(ui.text(pairUrl.removePrefix("https://"), 13f, ui.color(R.color.accent_text), mono = true), middle = true).apply {
             gravity = Gravity.CENTER
         }, ui.lp(top = 8))
         col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
-        val steps = ui.vertical().apply {
-            background = darkGlass()
-            setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4))
-        }
-        val names = listOf("Code scanned", if (pairHosted) "Account answered" else "Server certificate pinned", "Lock the token to your fingerprint")
-        names.forEachIndexed { i, name ->
+        val names = listOf("Code scanned", if (pairHosted) "Account answered" else "Server certificate pinned", "Token locked to your fingerprint")
+        val rows = names.mapIndexed { i, name ->
             val state = when {
                 i < pairStep -> Step.DONE
                 i == pairStep -> Step.ACTIVE
                 else -> Step.PENDING
             }
-            val row = ui.horizontal(12)
-            row.minimumHeight = ui.dp(52)
-            row.addView(stepIcon(state, onDark = true))
-            row.addView(ui.text(name, 14.5f, if (state == Step.PENDING) ON_DARK_MUTED else ON_DARK, if (state == Step.ACTIVE) 600 else 400),
-                LinearLayout.LayoutParams(0, WRAP, 1f))
-            row.addView(ui.text(when (state) { Step.DONE -> "Done"; Step.ACTIVE -> "Now"; Step.PENDING -> "" }, 13f,
-                if (state == Step.ACTIVE) ON_DARK_ACCENT else ON_DARK_MUTED))
-            steps.addView(row)
-            if (i < names.size - 1) steps.addView(View(this).apply { setBackgroundColor(Color.argb(20, 255, 255, 255)) }, ui.lp(height = 1))
+            ui.horizontal(12).apply {
+                setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
+                addView(stepNumber(i + 1, state))
+                addView(ui.text(name, 14f, ui.color(if (state == Step.PENDING) R.color.muted else R.color.fg), if (state == Step.ACTIVE) 500 else 400),
+                    LinearLayout.LayoutParams(0, WRAP, 1f))
+                addView(ui.text(when (state) { Step.DONE -> "Done"; Step.ACTIVE -> "Now"; Step.PENDING -> "" }, 12f, ui.color(R.color.muted)))
+            }
         }
-        col.addView(steps)
-        col.addView(ui.button(getString(R.string.cancel), Ui.Kind.ON_DARK) { showHome(null) }, ui.lp(top = 16))
-        noticeLine(col, onDark = true)
+        col.addView(ui.card(rows), ui.lp(top = 16))
+        noticeLine(col)
+        col.addView(ui.button(getString(R.string.cancel), Ui.Kind.OUTLINED, full = true) { showHome(null) }, ui.lp(top = 16))
+    }
+
+    /** A numbered circle for a list of steps: grey, orange while it is happening, green with a tick when done. */
+    private fun stepNumber(n: Int, state: Step): View {
+        val (fill, fg) = when (state) {
+            Step.DONE -> ui.color(R.color.ok) to ui.color(R.color.bg)
+            Step.ACTIVE -> ui.color(R.color.accent) to ui.color(R.color.on_accent)
+            Step.PENDING -> ui.color(R.color.s3) to ui.color(R.color.soft)
+        }
+        val box = FrameLayout(this).apply { background = ui.oval(fill) }
+        if (state == Step.DONE) {
+            box.addView(ui.icon(R.drawable.ic_k_check, 14, fg), FrameLayout.LayoutParams(ui.dp(14), ui.dp(14), Gravity.CENTER))
+        } else {
+            box.addView(ui.text(n.toString(), 12f, fg, 600).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(MATCH, MATCH))
+        }
+        box.layoutParams = LinearLayout.LayoutParams(ui.dp(24), ui.dp(24))
+        return box
+    }
+
+    /** A command or log in JetBrains Mono on the page color. */
+    private fun codeBox(text: String): TextView = ui.text(text, 12f, ui.color(R.color.soft), mono = true).apply {
+        background = ui.rounded(ui.color(R.color.bg), 8f, ui.color(R.color.line))
+        setPadding(ui.dp(10), ui.dp(8), ui.dp(10), ui.dp(8))
+        setTextIsSelectable(true)
     }
 
     // ---------------------------------------------------------------- home
 
-    private fun home(): View = tabPage { col ->
-        if (wide) {
-            val row = ui.horizontal().apply { gravity = Gravity.TOP }
-            val left = ui.vertical()
-            homeHeader(left)
-            homeMain(left)
-            row.addView(left, LinearLayout.LayoutParams(ui.dp(380), WRAP))
-            row.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, LinearLayout.LayoutParams(1, MATCH).apply {
-                marginStart = ui.dp(28)
-                marginEnd = ui.dp(28)
-            })
-            val right = ui.vertical()
-            right.addView(sectionHead("Your tags", "See all") { go(Screen.TAGS) }, ui.lp(top = 14))
-            tagGrid(right)
-            if (snapshot?.taps?.isNotEmpty() == true) {
-                right.addView(sectionHead("Recent taps", "See all") { go(Screen.TAPS) }, ui.lp(top = 24))
-                right.addView(tapCard(snapshot!!.taps.take(5)), ui.lp(top = 8))
-            }
-            row.addView(right, LinearLayout.LayoutParams(0, WRAP, 1f))
-            col.addView(row)
-        } else {
-            homeHeader(col)
-            homeMain(col)
-            if (link != Link.OFFLINE) {
-                col.addView(sectionHead("Your tags", "See all") { go(Screen.TAGS) }, ui.lp(top = 22))
-                tagStrip(col)
-            }
-        }
-    }
-
-    private fun homeHeader(col: LinearLayout) {
-        val row = ui.horizontal(12)
-        val tile = FrameLayout(this).apply { background = ui.glass(16f) }
-        tile.addView(MarkView(this, MarkView.Mode.STILL, showTile = false), FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER))
-        row.addView(tile, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)))
-        val words = ui.vertical(2)
-        words.addView(ui.text(Themes.active.holiday?.greeting ?: Words.greeting(LocalTime.now(zone).hour), 13.5f, ui.color(R.color.soft)))
-        val name = prefs.getString("name", null)
-        words.addView(ui.text(name ?: "Welcome back", 22f, ui.color(R.color.fg), 700).apply {
-            letterSpacing = -0.02f
-            contentDescription = (name ?: "Welcome back") + ". Double tap to change your name."
-            setOnClickListener { editName() }
-        })
-        row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val unread = notes.count { it.unread }
-        val bell = ui.circleButton(R.drawable.ic_ui_bell, if (unread > 0) "Notifications, $unread new" else "Notifications", 44) { openNotes() }
-        if (unread > 0) {
-            bell.addView(View(this).apply { background = ui.oval(ui.color(R.color.accent), ui.color(R.color.bg)) },
-                FrameLayout.LayoutParams(ui.dp(10), ui.dp(10), Gravity.TOP or Gravity.END).apply { topMargin = ui.dp(9); rightMargin = ui.dp(10) })
-        }
-        row.addView(bell)
-        row.addView(ui.circleButton(R.drawable.ic_ui_settings, "Settings", 44) { openSettings() })
-        col.addView(row, ui.lp(height = ui.dp(52)).apply { height = WRAP })
+    private fun home(): View = tabPage("Home") { col ->
         val holiday = Themes.active.holiday
         val season = Themes.season(ui.night)
         if (holiday != null && season != null) {
             val strip = StripView(this, holiday, season, ui.color(R.color.fg))
-            col.addView(strip, ui.lp(height = ui.dp(strip.heightDp), top = 10))
+            col.addView(strip, ui.lp(height = ui.dp(strip.heightDp), bottom = 8))
         }
-        noticeLine(col, onDark = false)
-    }
-
-    /** The server card, then the actions, or the offline message when the server didn't answer. */
-    private fun homeMain(col: LinearLayout) {
-        col.addView(serverCard(), ui.lp(top = 18))
+        col.addView(statusCard())
+        noticeLine(col)
         if (link == Link.OFFLINE) {
             offline(col)
-            return
+            return@tabPage
         }
-        if (snapshot?.tags?.isEmpty() == true) col.addView(firstTagCard(), ui.lp(top = 14))
-        col.addView(sectionTitle("What do you want to do?"), ui.lp(top = 24))
-        val grid = ui.vertical(10)
-        val first = ui.horizontal(10)
-        first.addView(tile(R.drawable.ic_ui_key, "Set up a tag", "Give it Knura keys") { start(Action.PROVISION) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        first.addView(tile(R.drawable.ic_ui_shield, "Check a tap", "Is this tag genuine?") { start(Action.TAP) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val second = ui.horizontal(10)
-        second.addView(tile(R.drawable.ic_ui_tag, "Tag info", "UID, keys, link") { start(Action.INFO) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        second.addView(tile(R.drawable.ic_ui_card, "Claim a tag", "It came with a claim card") { start(Action.CLAIM) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        grid.addView(first)
-        grid.addView(second)
-        col.addView(grid, ui.lp(top = 12))
-        col.addView(listRow(R.drawable.ic_ui_reset, "Reset a tag", "Back to factory keys") { start(Action.RESET) }, ui.lp(top = 10))
+        val s = snapshot
+        val weekAgo = Instant.now().minus(Duration.ofDays(7))
+        val stop = s?.taps?.firstOrNull { !it.ok && it.time.isAfter(weekAgo) }
+        if (stop != null) {
+            val name = stop.uid?.let { tagTitle(it) } ?: "a tag"
+            val card = ui.alertCard(ui.color(R.color.bad)) { tapSheet(stop) }
+            ui.inside(card).addView(ui.row(null, "${stoppedTitle(stop)} on $name", "${Words.short(stop.time, zone)} · nothing ran",
+                end = ui.icon(R.drawable.ic_k_chev, 18, ui.color(R.color.muted))).apply {
+                addView(ui.dot(ui.color(R.color.bad)), 0)
+            })
+            col.addView(card, ui.lp(top = 12))
+        }
+        if (s?.tags?.isEmpty() == true) col.addView(firstTagCard(), ui.lp(top = 12))
+        if (s != null && s.taps.isNotEmpty()) {
+            col.addView(ui.section("Recent taps", "See all") { go(Screen.TAPS) }, ui.lp(top = 12))
+            col.addView(ui.card(s.taps.take(4).map { tapRow(it) }))
+        }
+        col.addView(ui.section("Tag tools"), ui.lp(top = 12))
+        col.addView(ui.card(listOf(
+            ui.row(R.drawable.ic_k_key, "Set up a tag", "Give a blank tag its own keys") { start(Action.PROVISION) },
+            ui.row(R.drawable.ic_k_card, "Claim a tag", "It came with a claim card") { start(Action.CLAIM) },
+            ui.row(R.drawable.ic_k_info, "Tag info", "UID, keys and link") { start(Action.INFO) },
+            ui.row(R.drawable.ic_k_reset, "Reset a tag", "Back to factory keys") { confirmReset() },
+        )))
     }
 
-    private fun serverCard(): View {
-        val card = ui.vertical(10).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
-        ui.pressable(card, ui.glass(22f)) { refresh() }
-        card.contentDescription = null
-        val row = ui.horizontal(12)
-        row.addView(ui.iconBox(R.drawable.ic_ui_server, 44, 22, ui.color(R.color.accent_stroke), ui.color(R.color.accent_tint), 14f),
-            LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
-        val words = ui.vertical(3)
-        // The name on its own line and the status beside the address, so neither has to wrap next to the chart.
-        words.addView(ui.singleLine(ui.text(if (hosted) "Hosted account" else "Your server", 14.5f, ui.color(R.color.fg), 600)))
-        val second = ui.horizontal(8)
-        if (link != Link.UNKNOWN) second.addView(linkWord())
-        second.addView(ui.singleLine(ui.text(vault.url?.removePrefix("https://") ?: "", 12.5f, ui.color(R.color.muted), mono = true), middle = true),
-            LinearLayout.LayoutParams(0, WRAP, 1f))
-        words.addView(second)
-        row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+    /** Home's top card: online or not, today's and this week's taps, and the last seven days. */
+    private fun statusCard(): View {
         val s = snapshot
-        if (s != null && link != Link.OFFLINE) {
-            row.addView(BarsView(this).apply { setValues(s.lastSevenDays(zone)) }, LinearLayout.LayoutParams(ui.dp(53), ui.dp(30)))
-            val count = ui.vertical(1).apply { gravity = Gravity.END }
-            count.addView(ui.text(s.tapsToday(zone).toString(), 20f, ui.color(R.color.fg), 700).apply { gravity = Gravity.END })
-            count.addView(ui.text("today", 11.5f, ui.color(R.color.muted)).apply { gravity = Gravity.END })
-            row.addView(count, ui.lp(WRAP, WRAP, start = 10))
+        val card = ui.card { refresh() }
+        val box = ui.vertical().apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(14)) }
+        val top = ui.horizontal(8)
+        val (dot, words) = when (link) {
+            Link.ONLINE -> ui.color(R.color.ok) to (if (hosted) "Your account is online" else "Your server is online")
+            Link.OFFLINE -> ui.color(R.color.bad) to (if (hosted) "Can't reach your account" else "Can't reach your server")
+            Link.UNKNOWN -> ui.color(R.color.muted) to (if (hosted) "Hosted account" else "Your server")
         }
-        card.addView(row)
+        top.addView(ui.dot(dot))
+        top.addView(ui.singleLine(ui.text(words, 13f, ui.color(R.color.soft))))
+        top.addView(ui.singleLine(ui.text(address(), 12f, ui.color(R.color.muted), mono = true), middle = true).apply {
+            gravity = Gravity.END
+        }, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = ui.dp(8) })
+        box.addView(top)
+        if (s != null && link != Link.OFFLINE) {
+            val big = ui.horizontal(20).apply { gravity = Gravity.BOTTOM }
+            big.addView(bigNumber(s.tapsToday(zone).toString(), "taps today", ui.color(R.color.fg)))
+            big.addView(bigNumber(s.lastSevenDays(zone).sum().toString(), "this week", ui.color(R.color.soft)))
+            big.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
+            big.addView(BarsView(this, ui.color(R.color.bar), ui.color(R.color.muted)).apply { setValues(s.lastSevenDays(zone), LocalDate.now(zone)) },
+                LinearLayout.LayoutParams(ui.dp(96), ui.dp(36)))
+            box.addView(big, ui.lp(top = 12))
+        }
         val updated = when {
-            loading -> "Checking..."
+            loading -> "Checking…"
             s != null -> "Updated ${Words.ago(s.at, zone).replaceFirstChar { it.lowercase() }} · tap to refresh"
             else -> "Tap to unlock and load your taps"
         }
-        card.addView(ui.text(updated, 12f, ui.color(R.color.muted)))
+        box.addView(ui.text(updated, 12f, ui.color(R.color.muted)), ui.lp(top = 10))
+        ui.inside(card).addView(box)
+        card.contentDescription = "$words. $updated"
         return card
     }
 
-    /** "Online", "Offline" or nothing yet, next to the server's name. */
-    private fun linkWord(): View = when (link) {
-        Link.ONLINE -> dotWord("Online", ui.color(R.color.ok), ui.color(R.color.ok_text))
-        Link.OFFLINE -> dotWord("Offline", ui.color(R.color.bad), ui.color(R.color.bad_text))
-        Link.UNKNOWN -> View(this)
+    private fun bigNumber(value: String, label: String, color: Int): View = ui.vertical().apply {
+        addView(ui.text(value, 32f, color, 600))
+        addView(ui.text(label, 13f, ui.color(R.color.muted)))
     }
 
-    private fun dotWord(word: String, dot: Int, fg: Int): View = ui.horizontal(5).apply {
-        addView(View(this@MainActivity).apply { background = ui.oval(dot) }, LinearLayout.LayoutParams(ui.dp(6), ui.dp(6)))
-        addView(ui.singleLine(ui.text(word, 12f, fg, 600)))
-    }
+    /** The server's address without https://. */
+    private fun address(): String = vault.url?.removePrefix("https://")?.removeSuffix("/") ?: ""
 
     private fun offline(col: LinearLayout) {
-        val box = ui.vertical().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        val art = FrameLayout(this)
-        art.addView(MarkView(this, MarkView.Mode.DIM), FrameLayout.LayoutParams(ui.dp(180), ui.dp(180), Gravity.CENTER))
-        art.addView(ui.iconBox(R.drawable.ic_ui_link_off, 40, 20, ui.color(R.color.bad_text), ui.color(R.color.bad_tint)).apply {
-            background = ui.oval(ui.color(R.color.card), ui.color(R.color.bad))
-        }, FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.CENTER).apply {
-            leftMargin = ui.dp(52)
-            topMargin = ui.dp(52)
-        })
-        box.addView(art, ui.lp(ui.dp(180), ui.dp(180), top = 12))
-        box.addView(ui.text("Can't reach your server", 22f, ui.color(R.color.fg), 700).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
+        val card = ui.card()
+        val box = ui.vertical().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ui.dp(20), ui.dp(28), ui.dp(20), ui.dp(20))
+        }
+        box.addView(ui.iconBox(R.drawable.ic_k_warn, 56, 26, ui.color(R.color.bad), ui.color(R.color.s3), 16f))
+        box.addView(ui.text(if (hosted) "Can't reach your account" else "Can't reach your server", 17f, ui.color(R.color.fg), 600)
+            .apply { gravity = Gravity.CENTER }, ui.lp(top = 14))
         box.addView(ui.text(linkError ?: "It didn't answer. Check that knurd is running and this phone is on the same network.",
-            14.5f, ui.color(R.color.muted)).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }, ui.lp(top = 8))
+            14f, ui.color(R.color.muted)).apply { gravity = Gravity.CENTER }, ui.lp(top = 6))
         snapshot?.let { s ->
-            val seen = ui.horizontal().apply {
-                background = ui.glass(18f)
-                setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-            }
-            seen.addView(ui.label("Last seen"))
-            seen.addView(ui.text(Words.ago(s.at, zone), 13.5f, ui.color(R.color.fg)).apply { gravity = Gravity.END }, LinearLayout.LayoutParams(0, WRAP, 1f))
-            box.addView(seen, ui.lp(top = 16))
+            box.addView(ui.text("Last seen ${Words.ago(s.at, zone).replaceFirstChar { it.lowercase() }}", 12f, ui.color(R.color.muted))
+                .apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
         }
-        val buttons = ui.horizontal(10)
-        buttons.addView(ui.button("How to fix", Ui.Kind.OUTLINE, 52) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://docs.knura.io")))
-        }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        buttons.addView(ui.button("Try again", Ui.Kind.LIGHT, 52) { refresh() }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        box.addView(buttons, ui.lp(top = 16))
-        col.addView(box, ui.lp(top = 8))
+        val buttons = ui.horizontal(8)
+        buttons.addView(ui.button("How to fix", Ui.Kind.OUTLINED) { open("https://docs.knura.io") }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        buttons.addView(ui.button(getString(R.string.try_again), Ui.Kind.TONAL) { refresh() }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        box.addView(buttons, ui.lp(top = 18))
+        ui.inside(card).addView(box)
+        col.addView(card, ui.lp(top = 12))
     }
 
-    private fun tile(icon: Int, title: String, hint: String, onClick: () -> Unit): View {
-        val tile = ui.vertical().apply {
-            setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
-            minimumHeight = ui.dp(128)
-        }
-        ui.pressable(tile, ui.glass(22f), onClick)
-        tile.addView(ui.iconBox(icon, 40, 20, ui.color(R.color.accent_stroke), ui.color(R.color.icon_bg)), LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
-        tile.addView(ui.text(title, 15.5f, ui.color(R.color.fg), 600), ui.lp(top = 24))
-        tile.addView(ui.text(hint, 12.5f, ui.color(R.color.muted)), ui.lp(top = 3))
-        return tile
+    /** Home's prompt to set up a first tag, while the server has none. */
+    private fun firstTagCard(): View = ui.card(listOf(
+        ui.row(R.drawable.ic_k_walk, "Set up your first tag", "Five quick steps, start to first tap", iconTint = ui.color(R.color.accent_text)) {
+            startWalk()
+        },
+    ))
+
+    /** One tap in a list: the tag's icon and name, the result with its dot, and when. */
+    private fun tapRow(tap: Snapshot.Tap): View {
+        val uid = tap.uid
+        val tone = ui.color(if (tap.ok) R.color.ok else R.color.bad)
+        return ui.row(tagIcon(uid), if (uid == null) "Unknown tag" else tagTitle(uid),
+            subView = ui.statusLine(Words.result(tap.status), tone, colorWord = !tap.ok),
+            end = ui.text(Words.short(tap.time, zone), 12f, ui.color(R.color.muted))) { tapSheet(tap) }
     }
 
-    private fun listRow(icon: Int, title: String, hint: String, onClick: () -> Unit): View {
-        val row = ui.horizontal(12).apply {
-            setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-            minimumHeight = ui.dp(60)
-        }
-        ui.pressable(row, ui.glass(18f), onClick)
-        row.addView(ui.iconBox(icon, 36, 18, ui.color(R.color.accent_stroke), ui.color(R.color.icon_bg), 12f), LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)))
+    /** "Copied link stopped" or "Not genuine tap stopped", for a stopped tap's heading. */
+    private fun stoppedTitle(tap: Snapshot.Tap) = when (tap.status) {
+        "replay" -> "Copied link stopped"
+        "refused" -> "Tap from another phone stopped"
+        else -> "Not genuine tap stopped"
+    }
+
+    /** A tap's details in a bottom sheet, with a way on to its tag. */
+    private fun tapSheet(tap: Snapshot.Tap) {
+        val sheet = BottomSheetDialog(this)
+        val col = ui.vertical().apply { setPadding(0, ui.dp(4), 0, ui.dp(24) + bottomInset) }
+        val uid = tap.uid
+        val tone = ui.color(if (tap.ok) R.color.ok else R.color.bad)
+        val head = ui.horizontal(14).apply { setPadding(ui.dp(24), 0, ui.dp(24), 0) }
+        head.addView(ui.iconBox(tagIcon(uid), 48, 24, ui.color(R.color.soft), ui.color(R.color.s3), 12f))
         val words = ui.vertical(2)
-        words.addView(ui.text(title, 14.5f, ui.color(R.color.fg), 600))
-        words.addView(ui.text(hint, 12.5f, ui.color(R.color.muted)))
-        row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-        row.addView(ui.icon(R.drawable.ic_ui_chevron, 16, ui.color(R.color.line_strong)))
-        return row
+        words.addView(ui.singleLine(ui.text(if (uid == null) "Unknown tag" else tagTitle(uid), 20f, ui.color(R.color.fg), 600)))
+        words.addView(ui.statusLine(Words.result(tap.status), tone, colorWord = !tap.ok))
+        head.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+        col.addView(head)
+        val rows = mutableListOf<View>(
+            ui.keyValue("When", WHEN.format(tap.time.atZone(zone))),
+        )
+        if (tap.counter != null) rows += ui.keyValue("Tap number", "#${tap.counter}", mono = true)
+        if (uid != null) rows += ui.keyValue("Tag UID", uid, mono = true)
+        rows += ui.keyValue("Ran", when {
+            !tap.ok -> "Nothing. It was stopped"
+            tap.actions == 0 -> "No actions"
+            tap.actions == 1 -> "1 action"
+            else -> "${tap.actions} actions"
+        })
+        col.addView(ui.card(rows).apply { strokeWidth = ui.dp(1) }, ui.lp(top = 16, start = 16, end = 16))
+        if (!tap.ok) {
+            col.addView(ui.text(Words.tapDetail(tap) + ". Knura stopped it, so nothing ran.", 13f, ui.color(R.color.soft)),
+                ui.lp(top = 12, start = 24, end = 24))
+        }
+        if (uid != null && snapshot?.tags?.any { it.uid == uid } == true) {
+            col.addView(ui.button("Open ${tagTitle(uid)}", Ui.Kind.OUTLINED) {
+                sheet.dismiss()
+                showTag(uid)
+            }, ui.lp(WRAP, WRAP, top = 16, end = 24, gravity = Gravity.END))
+        }
+        showSheet(sheet, col)
     }
 
-    /** Home's row of tag cards, newest tap first. */
-    private fun tagStrip(col: LinearLayout) {
-        val scroller = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
-        }
-        val row = ui.horizontal(10)
-        val s = snapshot
-        when {
-            s == null -> row.addView(tagCard(R.drawable.ic_ui_lock, "Unlock", "to see your tags", null) { refresh() })
-            s.tags.isEmpty() -> row.addView(tagCard(R.drawable.ic_ui_plus, "No tags yet", "Set one up", null) { start(Action.PROVISION) })
-            else -> for (t in sortedTags(s)) {
-                val last = s.lastTap(t.uid)
-                row.addView(tagCard(R.drawable.ic_ui_tag, tagTitle(t.uid), last?.let { Words.ago(it.time, zone) } ?: "No recent taps",
-                    last?.ok) { showTag(t.uid) })
-            }
-        }
-        scroller.addView(row)
-        col.addView(scroller, ui.lp(top = 8))
-    }
-
-    private fun tagCard(icon: Int, title: String, line: String, ok: Boolean?, onClick: () -> Unit): View {
-        val card = ui.vertical(8).apply { setPadding(ui.dp(12), ui.dp(12), ui.dp(12), ui.dp(12)) }
-        ui.pressable(card, ui.glass(20f), onClick)
-        card.addView(ui.iconBox(icon, 36, 19, ui.color(R.color.fg), ui.color(R.color.icon_bg), 12f), LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)))
-        card.addView(ui.singleLine(ui.text(title, 14f, ui.color(R.color.fg), 600)))
-        val status = ui.horizontal(5)
-        if (ok != null) {
-            status.addView(ui.icon(if (ok) R.drawable.ic_ui_check else R.drawable.ic_ui_cross, 12,
-                ui.color(if (ok) R.color.ok else R.color.bad)).apply {
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                contentDescription = if (ok) "Verified" else "Rejected"
-            })
-        }
-        status.addView(ui.singleLine(ui.text(line, 12f, ui.color(R.color.muted))))
-        card.addView(status)
-        return card.also { it.layoutParams = LinearLayout.LayoutParams(ui.dp(128), WRAP) }
-    }
-
-    /** The wide home screen's tag cards, three to a row, with a slot for setting up another. */
-    private fun tagGrid(col: LinearLayout) {
-        val s = snapshot
-        val cards = mutableListOf<View>()
-        if (s == null) {
-            cards += tagCard(R.drawable.ic_ui_lock, "Unlock", "to see your tags", null) { refresh() }
-        } else {
-            for (t in sortedTags(s).take(8)) {
-                val last = s.lastTap(t.uid)
-                cards += tagCard(R.drawable.ic_ui_tag, tagTitle(t.uid), last?.let { Words.ago(it.time, zone) } ?: "No recent taps", last?.ok) {
-                    showTag(t.uid)
-                }
-            }
-            cards += tagCard(R.drawable.ic_ui_plus, "Set up a tag", "Give it keys", null) { start(Action.PROVISION) }
-        }
-        val grid = ui.vertical(10)
-        for (chunk in cards.chunked(3)) {
-            val row = ui.horizontal(10)
-            for (c in chunk) row.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
-            repeat(3 - chunk.size) { row.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f)) }
-            grid.addView(row)
-        }
-        col.addView(grid, ui.lp(top = 12))
+    /** Puts [content] in [sheet] with the app's card color and shows it fully open. */
+    private fun showSheet(sheet: BottomSheetDialog, content: View) {
+        sheet.setContentView(content)
+        sheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.backgroundTintList = ui.csl(ui.color(R.color.card))
+        sheet.behavior.skipCollapsed = true
+        sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        if (!sheet.isShowing) sheet.show()
     }
 
     // ---------------------------------------------------------------- tabs
 
-    private fun tags(): View = tabPage { outer ->
-        val col = centered(outer)
+    private fun tags(): View {
         val s = snapshot
-        val head = ui.horizontal(10)
-        head.addView(pageTitle("Tags"))
-        if (s != null) head.addView(ui.text(if (s.tags.size == 1) "1 tag" else "${s.tags.size} tags", 14f, ui.color(R.color.muted)))
-        head.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
-        head.addView(ui.circleButton(R.drawable.ic_ui_refresh, "Refresh", 44) { refresh() })
-        head.addView(ui.circleButton(R.drawable.ic_ui_plus, "Set up a new tag", 44) { start(Action.PROVISION) })
-        col.addView(head, ui.lp(height = ui.dp(52)))
-        noticeLine(col, onDark = false)
-        when {
-            s == null -> locked(col, "Unlock to see your tags")
-            s.tags.isEmpty() -> emptyTags(col)
-            else -> {
-                val list = ui.vertical(10)
-                for (t in sortedTags(s)) {
-                    val last = s.lastTap(t.uid)
-                    val row = ui.horizontal(12).apply { setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12)) }
-                    ui.pressable(row, ui.glass(20f)) { showTag(t.uid) }
-                    row.addView(ui.iconBox(R.drawable.ic_ui_tag, 44, 22, ui.color(R.color.fg), ui.color(R.color.icon_bg), 14f),
-                        LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
-                    val words = ui.vertical(3)
-                    val named = tagName(t.uid)
-                    val top = ui.horizontal(8)
-                    top.addView(ui.singleLine(ui.text(named ?: t.uid, if (named == null) 13.5f else 14.5f, ui.color(R.color.fg), 600, mono = named == null)))
-                    if (named != null) top.addView(ui.text(Words.shortUid(t.uid), 11.5f, ui.color(R.color.muted), mono = true))
-                    words.addView(top)
-                    words.addView(ui.text("Tap counter ${t.lastCounter}", 12.5f, ui.color(R.color.muted)))
-                    row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-                    val right = ui.vertical(4).apply { gravity = Gravity.END }
-                    right.addView(ui.text(last?.let { Words.ago(it.time, zone) } ?: "No recent taps", 12f, ui.color(R.color.muted)))
-                    right.addView(ui.icon(R.drawable.ic_ui_chevron, 16, ui.color(R.color.line_strong)), ui.lp(ui.dp(16), ui.dp(16), gravity = Gravity.END))
-                    row.addView(right)
-                    list.addView(row)
+        val add = ui.iconButton(R.drawable.ic_k_plus, "Set up a tag") { start(Action.PROVISION) }
+        val search = if (s != null && s.tags.size > 3) searchField(s.tags.size) else null
+        return tabPage("Tags", listOf(add) + topActions(), header = search) { col ->
+            noticeLine(col)
+            when {
+                s == null -> locked(col, "Unlock to see your tags")
+                s.tags.isEmpty() -> emptyTags(col)
+                else -> {
+                    val holder = ui.vertical()
+                    tagListHolder = holder
+                    fillTagList(holder)
+                    col.addView(holder)
+                    val shared = s.tags.any { it.shared }
+                    col.addView(ui.text(if (shared) "Names match $where's dashboard." else "Names stay on this phone.", 12f, ui.color(R.color.muted)),
+                        ui.lp(top = 12, start = 4))
+                    updatedLine(col, s)
                 }
-                col.addView(list, ui.lp(top = 16))
-                col.addView(ui.text(if (hosted) "Tap a tag to see its taps or give it a name. Names match your account's dashboard."
-                    else "Tap a tag to see its taps or give it a name. Names stay on this phone.", 12.5f, ui.color(R.color.muted)), ui.lp(top = 14))
-                updatedLine(col, s)
             }
         }
     }
 
-    private fun taps(): View = tabPage { outer ->
-        val col = centered(outer)
+    /** The search field over the tag list; typing filters the list without redrawing the page. */
+    private fun searchField(count: Int): View {
+        val box = ui.horizontal(10).apply {
+            background = ui.rounded(ui.color(R.color.s2), 24f)
+            setPadding(ui.dp(16), 0, ui.dp(8), 0)
+        }
+        box.addView(ui.icon(R.drawable.ic_k_search, 18, ui.color(R.color.muted)))
+        val input = EditText(this).apply {
+            hint = "Search $count tags"
+            setText(tagQuery)
+            setSelection(tagQuery.length)
+            background = null
+            typeface = ui.font(400)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setTextColor(ui.color(R.color.fg))
+            setHintTextColor(ui.color(R.color.muted))
+            isSingleLine = true
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            contentDescription = "Search tags"
+            setPadding(0, 0, 0, 0)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(e: Editable?) {
+                    tagQuery = e?.toString() ?: ""
+                    tagListHolder?.let { fillTagList(it) }
+                }
+            })
+        }
+        box.addView(input, LinearLayout.LayoutParams(0, ui.dp(48), 1f))
+        val wrap = FrameLayout(this).apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
+        wrap.addView(box, FrameLayout.LayoutParams(if (wide) ui.dp(608) else MATCH, ui.dp(48), Gravity.CENTER_HORIZONTAL))
+        return wrap
+    }
+
+    private fun fillTagList(holder: LinearLayout) {
+        holder.removeAllViews()
+        val s = snapshot ?: return
+        val q = tagQuery.trim().lowercase()
+        val list = sortedTags(s).filter { q.isEmpty() || tagTitle(it.uid).lowercase().contains(q) || it.uid.lowercase().contains(q) }
+        if (list.isEmpty()) {
+            holder.addView(emptyNote("No tags match", "Try another name."))
+            return
+        }
+        val weekAgo = Instant.now().minus(Duration.ofDays(7))
+        holder.addView(ui.card(list.map { t ->
+            val mine = s.taps.filter { it.uid == t.uid }
+            val week = mine.count { it.ok && it.time.isAfter(weekAgo) }
+            val stopped = mine.any { !it.ok && it.time.isAfter(weekAgo) }
+            val last = mine.maxByOrNull { it.time }
+            val sub: View = if (stopped) {
+                ui.statusLine("Stopped tap this week", ui.color(R.color.bad), colorWord = true)
+            } else {
+                ui.singleLine(ui.text(if (last == null) "No taps yet"
+                    else "Last tap ${Words.ago(last.time, zone).replaceFirstChar { it.lowercase() }} · $week this week", 13f, ui.color(R.color.muted)))
+            }
+            ui.row(TagIcons.of(t.icon), tagTitle(t.uid), subView = sub) { showTag(t.uid) }
+        }))
+    }
+
+    private fun taps(): View {
         val s = snapshot
-        val head = ui.horizontal(10)
-        head.addView(pageTitle("Taps"), LinearLayout.LayoutParams(0, WRAP, 1f))
-        head.addView(ui.circleButton(R.drawable.ic_ui_refresh, "Refresh", 44) { refresh() })
-        col.addView(head, ui.lp(height = ui.dp(52)))
-        noticeLine(col, onDark = false)
+        val chips = if (s == null) null else HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            val row = ui.horizontal(8).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)) }
+            listOf("All", "Genuine", "Stopped").forEachIndexed { i, word ->
+                row.addView(ui.chip(word, i == tapFilter) { tapFilter = i; render() })
+            }
+            addView(row)
+        }
+        return tabPage("Taps", header = chips) { col ->
+            noticeLine(col)
+            if (s == null) {
+                locked(col, "Unlock to see your taps")
+                return@tabPage
+            }
+            val shownTaps = s.taps.filter { tapFilter == 0 || (tapFilter == 1) == it.ok }
+            if (shownTaps.isEmpty()) {
+                col.addView(emptyNote(if (s.taps.isEmpty()) "No taps yet" else "No taps like that",
+                    if (s.taps.isEmpty()) "Taps show up here once ${where} has checked one." else "Try All."))
+            } else {
+                val today = LocalDate.now(zone)
+                val groups = shownTaps.groupBy {
+                    val day = it.time.atZone(zone).toLocalDate()
+                    when {
+                        day == today -> "Today"
+                        day == today.minusDays(1) -> "Yesterday"
+                        day.isAfter(today.minusDays(7)) -> "This week"
+                        else -> "Earlier"
+                    }
+                }
+                for (name in listOf("Today", "Yesterday", "This week", "Earlier")) {
+                    val list = groups[name] ?: continue
+                    col.addView(ui.group(name), ui.lp(top = 12, bottom = 8, start = 4))
+                    col.addView(ui.card(list.map { tapRow(it) }))
+                }
+            }
+            updatedLine(col, s)
+        }
+    }
+
+    private fun server(): View = tabPage(if (hosted) "Account" else "Server") { col ->
+        noticeLine(col)
+        val s = snapshot
         if (s == null) {
-            locked(col, "Unlock to see your taps")
+            locked(col, "Unlock to see $where")
             return@tabPage
         }
-        val chips = ui.horizontal(8)
-        listOf("All", "Verified", "Rejected").forEachIndexed { i, word ->
-            val on = i == tapFilter
-            val chip = ui.text(word, 13f, if (on) ui.color(R.color.bg) else ui.color(R.color.soft), if (on) 600 else 500).apply {
-                setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
-                if (on) stateDescription = "Selected"
-            }
-            ui.pressable(chip, if (on) ui.rounded(ui.color(R.color.fg), 999f) else ui.glass(999f)) { tapFilter = i; render() }
-            chips.addView(chip)
+        val st = s.status
+        val card = ui.card { refresh() }
+        val box = ui.vertical().apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16)) }
+        val top = ui.horizontal(8)
+        val (dot, word) = when (link) {
+            Link.ONLINE -> ui.color(R.color.ok) to "Online"
+            Link.OFFLINE -> ui.color(R.color.bad) to "Offline"
+            Link.UNKNOWN -> ui.color(R.color.muted) to "Not checked yet"
         }
-        col.addView(chips, ui.lp(top = 12))
-        val shownTaps = s.taps.filter { tapFilter == 0 || (tapFilter == 1) == it.ok }
-        if (shownTaps.isEmpty()) {
-            col.addView(ui.text(if (s.taps.isEmpty()) "No taps since your server started." else "No taps like that.", 14.5f,
-                ui.color(R.color.muted)).apply { gravity = Gravity.CENTER }, ui.lp(top = 40))
+        top.addView(ui.dot(dot))
+        top.addView(ui.text(word, 13f, ui.color(R.color.soft)), LinearLayout.LayoutParams(0, WRAP, 1f))
+        top.addView(ui.text(if (loading) "Checking…" else "Updated ${Words.ago(s.at, zone).replaceFirstChar { it.lowercase() }}", 12f,
+            ui.color(R.color.muted)))
+        box.addView(top)
+        val who = ui.horizontal(14)
+        if (hosted) {
+            who.addView(FrameLayout(this).apply {
+                background = ui.rounded(ui.color(R.color.s3), 12f)
+                addView(LogoMark(this@MainActivity, ui.color(R.color.accent), ui.color(R.color.fg)),
+                    FrameLayout.LayoutParams(ui.dp(26), ui.dp(26), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)))
         } else {
-            val now = Instant.now()
-            val groups = shownTaps.groupBy {
-                when (Words.clock(it.time, zone, now)) {
-                    "Yesterday" -> "Yesterday"
-                    else -> if (it.time.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate()) "Today" else "Earlier"
-                }
-            }
-            for (name in listOf("Today", "Yesterday", "Earlier")) {
-                val list = groups[name] ?: continue
-                col.addView(ui.label(name), ui.lp(top = 20))
-                col.addView(tapCard(list), ui.lp(top = 10))
-            }
+            who.addView(ui.iconBox(R.drawable.ic_k_server, 48, 24, ui.color(R.color.soft), ui.color(R.color.s3), 12f))
         }
-        updatedLine(col, s)
-    }
+        val words = ui.vertical(2)
+        words.addView(ui.singleLine(ui.text(if (hosted) "Hosted account" else "Your server", 17f, ui.color(R.color.fg), 600)))
+        val tagWord = if (s.tags.size == 1) "1 tag" else "${s.tags.size} tags"
+        words.addView(ui.singleLine(ui.text(if (st != null && !hosted) "Up ${Words.uptime(st.uptimeSeconds)} · $tagWord" else tagWord,
+            13f, ui.color(R.color.muted))))
+        who.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+        box.addView(who, ui.lp(top = 14))
+        ui.inside(card).addView(box)
+        col.addView(card)
 
-    private fun tapCard(list: List<Snapshot.Tap>): View {
-        val card = ui.vertical().apply {
-            background = ui.glass(22f)
-            setPadding(ui.dp(14), ui.dp(2), ui.dp(14), ui.dp(2))
-        }
-        list.forEachIndexed { i, tap ->
-            val row = ui.horizontal(12).apply { minimumHeight = ui.dp(62) }
-            val good = tap.ok
-            row.addView(ui.iconBox(if (good) R.drawable.ic_ui_check else R.drawable.ic_ui_cross, 38, 18,
-                ui.color(if (good) R.color.ok_text else R.color.bad_text), ui.color(if (good) R.color.ok_tint else R.color.bad_tint), 12f),
-                LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)))
-            val words = ui.vertical(3)
-            val uid = tap.uid
-            words.addView(ui.singleLine(ui.text(if (uid == null) "Unknown tag" else tagTitle(uid), 14.5f, ui.color(R.color.fg), 600,
-                mono = uid != null && tagName(uid) == null)))
-            words.addView(ui.singleLine(ui.text(Words.tapDetail(tap), 12.5f, ui.color(R.color.muted))))
-            row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-            val right = ui.vertical(3).apply { gravity = Gravity.END }
-            right.addView(ui.text(statusWord(tap.status), 12.5f, ui.color(if (good) R.color.ok_text else R.color.bad_text), 600))
-            right.addView(ui.text(Words.clock(tap.time, zone), 12f, ui.color(R.color.muted)))
-            row.addView(right)
-            card.addView(row)
-            if (i < list.size - 1) card.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
-        }
-        return card
-    }
-
-    private fun server(): View = tabPage { outer ->
-        val col = centered(outer)
-        val s = snapshot
-        val head = ui.horizontal(10)
-        head.addView(pageTitle("Server"), LinearLayout.LayoutParams(0, WRAP, 1f))
-        when (link) {
-            Link.ONLINE -> head.addView(ui.statusPill("Online", ui.color(R.color.ok), ui.color(R.color.ok_text), ui.color(R.color.ok_tint)))
-            Link.OFFLINE -> head.addView(ui.statusPill("Offline", ui.color(R.color.bad), ui.color(R.color.bad_text), ui.color(R.color.bad_tint)))
-            Link.UNKNOWN -> head.addView(ui.circleButton(R.drawable.ic_ui_refresh, "Refresh", 44) { refresh() })
-        }
-        head.addView(ui.circleButton(R.drawable.ic_ui_settings, "Settings", 44) { openSettings() })
-        col.addView(head, ui.lp(height = ui.dp(52)))
-        noticeLine(col, onDark = false)
-
-        val card = ui.vertical(14).apply {
-            setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16))
-        }
-        ui.pressable(card, ui.glass(22f)) { refresh() }
-        val top = ui.horizontal(12)
-        val tile = FrameLayout(this).apply { background = ui.rounded(Color.argb(178, 10, 13, 18), 15f, Color.argb(26, 255, 255, 255)) }
-        tile.addView(MarkView(this, MarkView.Mode.STILL, showTile = false), FrameLayout.LayoutParams(ui.dp(28), ui.dp(28), Gravity.CENTER))
-        top.addView(tile, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)))
-        val words = ui.vertical(3)
-        words.addView(ui.text(if (hosted) "Hosted account" else "knurd", 14.5f, ui.color(R.color.fg), 500, mono = !hosted))
-        words.addView(ui.singleLine(ui.text(vault.url?.removePrefix("https://") ?: "", 12.5f, ui.color(R.color.muted), mono = true), middle = true))
-        top.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-        card.addView(top)
-        if (s != null) {
-            val stats = ui.horizontal(8)
-            stats.addView(stat(s.tapsToday(zone).toString(), "taps today"), LinearLayout.LayoutParams(0, WRAP, 1f))
-            stats.addView(stat(s.tags.size.toString(), "tags"), LinearLayout.LayoutParams(0, WRAP, 1f))
-            stats.addView(stat(s.status?.let { Words.uptime(it.uptimeSeconds) } ?: "–", "uptime"), LinearLayout.LayoutParams(0, WRAP, 1f))
-            card.addView(stats)
-        } else {
-            card.addView(ui.text(if (loading) "Checking..." else "Tap to unlock and load the server's status.", 13f, ui.color(R.color.muted)))
-        }
-        col.addView(card, ui.lp(top = 14))
-
-        col.addView(ui.label("Connection"), ui.lp(top = 20))
-        val rows = mutableListOf<Triple<Int, String, String>>()
-        val st = s?.status
-        if (st != null) {
-            rows += Triple(R.drawable.ic_ui_link, "Tap link", st.publicUrl?.removePrefix("https://") ?: "Not set")
-            rows += Triple(R.drawable.ic_ui_key, "Keys", if (st.keys == "master") "Per tag, from one master key" else "Fixed keys")
-        }
-        rows += Triple(R.drawable.ic_ui_lock, "Certificate", if (hosted) "Public certificate" else "Pinned")
-        rows += Triple(R.drawable.ic_ui_fingerprint, "Unlock", "Fingerprint or screen lock")
-        if (st != null && !hosted) rows += Triple(R.drawable.ic_ui_link, "Resolver", st.resolverOwner?.let { "Owner $it" } ?: "Not registered")
         val backup = st?.backup
+        val backupDay = backup?.latestDay()?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val backupAge = backupDay?.let { Duration.between(it.atStartOfDay(), LocalDate.now(zone).atStartOfDay()).toDays() }
+        if (st != null && !hosted && backup != null && (backupAge == null || backupAge > 30)) {
+            val warn = ui.alertCard(ui.color(R.color.warn)) { backupTip() }
+            ui.inside(warn).addView(ui.row(null, if (backupAge == null) "No key backup yet" else "Backup is $backupAge days old",
+                "Make a fresh one on your server's dashboard", end = ui.icon(R.drawable.ic_k_chev, 18, ui.color(R.color.muted))).apply {
+                addView(ui.dot(ui.color(R.color.warn)), 0)
+            })
+            col.addView(warn, ui.lp(top = 12))
+        }
+
+        col.addView(ui.section("Connection"), ui.lp(top = 12))
+        val rows = mutableListOf<View>(ui.keyValue("Address", address(), mono = true))
+        rows += ui.keyValue("Certificate", if (hosted) "Public certificate" else "Pinned", lead = if (hosted) null else ui.dot(ui.color(R.color.ok)))
+        if (st != null) {
+            rows += ui.keyValue("Tap link", st.publicUrl?.removePrefix("https://") ?: "Not set", mono = st.publicUrl != null)
+            if (!hosted) rows += ui.keyValue("Keys", if (st.keys == "master") "Per tag, from one master key" else "Fixed keys")
+            if (!hosted) rows += ui.keyValue("Resolver", st.resolverOwner?.let { "Owner $it" } ?: "Not registered")
+        }
         if (backup != null && !hosted) {
-            rows += Triple(R.drawable.ic_ui_key, "Key backup",
-                backup.latestDay()?.let { "Backed up $it" } ?: "Not backed up: run knurctl backup create")
+            rows += ui.keyValue("Key backup", if (backupAge == null) "Not made yet" else if (backupAge == 0L) "Today" else "$backupAge days old",
+                lead = ui.dot(ui.color(if (backupAge != null && backupAge <= 30) R.color.ok else R.color.warn)))
         }
-        col.addView(infoCard(rows), ui.lp(top = 10))
+        rows += ui.keyValue("This phone signs its taps", if (tapRoute() != null) "Yes" else "Not yet")
+        rows += ui.keyValue("Unlock", "Fingerprint or screen lock")
+        col.addView(ui.card(rows))
 
-        val tokens = s?.tokens
+        val tokens = s.tokens
         if (tokens != null && tokens.isNotEmpty()) {
-            col.addView(ui.label("Phones and tokens"), ui.lp(top = 20))
-            val list = ui.vertical().apply {
-                background = ui.glass(22f)
-                setPadding(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(2))
-            }
-            tokens.forEachIndexed { i, name ->
-                val you = name == s?.you
-                val row = ui.horizontal(12).apply { minimumHeight = ui.dp(58) }
-                val w = ui.vertical(2)
-                w.addView(ui.text(name, 13.5f, ui.color(R.color.fg), mono = true))
-                if (you) w.addView(ui.text("This phone", 12f, ui.color(R.color.muted)))
-                row.addView(w, LinearLayout.LayoutParams(0, WRAP, 1f))
-                row.addView(ui.button("Remove", Ui.Kind.DANGER, 38) { confirmRemove(name, you) }.apply {
-                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
-                })
-                list.addView(row)
-                if (i < tokens.size - 1) list.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
-            }
-            col.addView(list, ui.lp(top = 10))
+            col.addView(ui.section("Phones and tokens", note = "${tokens.size} in use"), ui.lp(top = 12))
+            col.addView(ui.card(tokens.map { name ->
+                val you = name == s.you
+                ui.row(R.drawable.ic_k_phone, name, if (you) "This phone" else "Paired phone or knurctl", titleMono = true,
+                    end = if (you) ui.pill("This phone", ui.color(R.color.accent_text))
+                    else ui.button("Remove", Ui.Kind.OUTLINED, small = true) { confirmRemove(name, false) })
+            }))
         }
-        col.addView(ui.text(if (hosted) "Forget this account on this phone" else "Forget this server on this phone", 13.5f,
-            ui.color(R.color.muted), 500).apply {
-            gravity = Gravity.CENTER
-            minHeight = ui.dp(48)
-            setOnClickListener { confirmForget() }
-        }, ui.lp(top = 14))
-        if (s != null) updatedLine(col, s)
+        if (hosted) {
+            col.addView(ui.card(listOf(ui.row(R.drawable.ic_k_ext, "Open the dashboard", "app.knura.io",
+                end = ui.icon(R.drawable.ic_k_ext, 16, ui.color(R.color.muted))) { open("https://app.knura.io/app") })), ui.lp(top = 16))
+        }
+        col.addView(ui.button(if (hosted) "Forget this account on this phone" else "Forget this server on this phone", Ui.Kind.DANGER, full = true) {
+            confirmForget()
+        }, ui.lp(top = 16))
     }
 
-    private fun stat(value: String, label: String): View = ui.vertical(2).apply {
-        background = ui.rounded(ui.color(R.color.icon_bg), 14f)
-        setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-        addView(ui.text(value, 19f, ui.color(R.color.fg), 700))
-        addView(ui.text(label, 11.5f, ui.color(R.color.muted)))
+    private fun backupTip() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Make a fresh backup")
+            .setMessage("Backups are made on the computer that runs Knura. Open its dashboard, then Keys and backup. " +
+                "Or run knurctl backup create there.")
+            .setPositiveButton("Done", null)
+            .show()
     }
 
-    private fun infoCard(rows: List<Triple<Int, String, String>>): View {
-        val card = ui.vertical().apply {
-            background = ui.glass(22f)
-            setPadding(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(2))
-        }
-        rows.forEachIndexed { i, (icon, name, value) ->
-            val row = ui.horizontal(12).apply { minimumHeight = ui.dp(54) }
-            row.addView(ui.icon(icon, 18, ui.color(R.color.muted)))
-            row.addView(ui.text(name, 14f, ui.color(R.color.fg)))
-            row.addView(ui.singleLine(ui.text(value, 13f, ui.color(R.color.muted), mono = value.contains('.') && !value.contains(' ')), middle = true)
-                .apply { gravity = Gravity.END; setTextIsSelectable(true) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-            card.addView(row)
-            if (i < rows.size - 1) card.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
-        }
-        return card
+    private fun emptyNote(title: String, body: String): View = ui.vertical().apply {
+        gravity = Gravity.CENTER_HORIZONTAL
+        setPadding(ui.dp(16), ui.dp(32), ui.dp(16), ui.dp(32))
+        addView(ui.text(title, 15f, ui.color(R.color.fg), 600).apply { gravity = Gravity.CENTER })
+        addView(ui.text(body, 14f, ui.color(R.color.muted)).apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
     }
 
     private fun emptyTags(col: LinearLayout) {
-        val box = ui.vertical().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        box.addView(MarkView(this, MarkView.Mode.DASHED), ui.lp(ui.dp(180), ui.dp(180), top = 40))
-        box.addView(ui.text("No tags yet", 22f, ui.color(R.color.fg), 700), ui.lp(WRAP, WRAP, top = 8))
-        box.addView(ui.text("Set up a blank NTAG 424 DNA tag, or claim one that came with a claim card.", 14.5f, ui.color(R.color.muted))
-            .apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.2f) }, ui.lp(top = 8))
-        box.addView(ui.button("Set up a tag") { start(Action.PROVISION) }, ui.lp(top = 20))
-        box.addView(ui.button("Claim a tag", Ui.Kind.OUTLINE) { start(Action.CLAIM) }, ui.lp(top = 10))
-        box.addView(ui.text("Walk me through it", 14f, ui.color(R.color.accent_text), 500).apply {
-            gravity = Gravity.CENTER
-            minHeight = ui.dp(48)
-            setOnClickListener { startWalk() }
-        }, ui.lp(top = 6))
-        col.addView(box)
+        val card = ui.card()
+        val box = ui.vertical().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ui.dp(20), ui.dp(32), ui.dp(20), ui.dp(20))
+        }
+        box.addView(ui.iconBox(R.drawable.ic_k_tag, 56, 26, ui.color(R.color.soft), ui.color(R.color.s3), 16f))
+        box.addView(ui.text("No tags yet", 17f, ui.color(R.color.fg), 600), ui.lp(WRAP, WRAP, top = 14))
+        box.addView(ui.text("Set up a blank NTAG 424 DNA tag, or claim one that came with a claim card.", 14f, ui.color(R.color.muted))
+            .apply { gravity = Gravity.CENTER }, ui.lp(top = 6))
+        val buttons = ui.horizontal(8)
+        buttons.addView(ui.button("Claim a tag", Ui.Kind.OUTLINED) { start(Action.CLAIM) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        buttons.addView(ui.button("Set up a tag", Ui.Kind.TONAL) { start(Action.PROVISION) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        box.addView(buttons, ui.lp(top = 18))
+        box.addView(ui.button("Walk me through it", Ui.Kind.TEXT) { startWalk() }, ui.lp(WRAP, WRAP, top = 4))
+        ui.inside(card).addView(box)
+        col.addView(card, ui.lp(top = 4))
     }
 
     private fun locked(col: LinearLayout, why: String) {
-        val box = ui.vertical().apply { gravity = Gravity.CENTER_HORIZONTAL }
-        box.addView(ui.iconBox(R.drawable.ic_ui_lock, 72, 30, ui.color(R.color.accent_stroke), ui.color(R.color.accent_tint), 24f),
-            ui.lp(ui.dp(72), ui.dp(72), top = 60))
-        box.addView(ui.text(if (loading) "Loading..." else why, 18f, ui.color(R.color.fg), 600).apply { gravity = Gravity.CENTER }, ui.lp(top = 16))
-        box.addView(ui.text("Your server sends this to the phone after you unlock with your fingerprint or screen lock.", 14f,
-            ui.color(R.color.muted)).apply { gravity = Gravity.CENTER }, ui.lp(top = 6))
-        if (!loading) box.addView(ui.button("Unlock") { refresh() }, ui.lp(top = 20))
-        col.addView(box)
+        val card = ui.card()
+        val box = ui.vertical().apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(ui.dp(20), ui.dp(32), ui.dp(20), ui.dp(24))
+        }
+        box.addView(ui.iconBox(R.drawable.ic_k_lock, 56, 26, ui.color(R.color.soft), ui.color(R.color.s3), 16f))
+        box.addView(ui.text(if (loading) "Loading…" else why, 17f, ui.color(R.color.fg), 600).apply { gravity = Gravity.CENTER }, ui.lp(top = 14))
+        box.addView(ui.text("Your fingerprint or screen lock keeps the token on this phone safe.", 14f, ui.color(R.color.muted))
+            .apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
+        if (!loading) box.addView(ui.button("Unlock", icon = R.drawable.ic_k_finger) { refresh() }, ui.lp(WRAP, WRAP, top = 16))
+        ui.inside(card).addView(box)
+        col.addView(card, ui.lp(top = 4))
     }
 
     private fun updatedLine(col: LinearLayout, s: Snapshot) {
         col.addView(ui.text("Updated ${Words.ago(s.at, zone).replaceFirstChar { it.lowercase() }}", 12f, ui.color(R.color.muted))
-            .apply { gravity = Gravity.CENTER }, ui.lp(top = 18))
+            .apply { gravity = Gravity.CENTER }, ui.lp(top = 16))
     }
 
-    // ---------------------------------------------------------------- scan screen and result
+    // ---------------------------------------------------------------- holding a tag, and the result
 
-    private fun hold(): View = glowPage { col ->
+    /** The hold-a-tag sheet over the page the session started from, kept as it was across redraws. */
+    private fun showHoldSheet() {
+        val sheet = holdSheet ?: BottomSheetDialog(this).also { d ->
+            d.setOnCancelListener { if (screen == Screen.HOLD) cancelHold() }
+            holdSheet = d
+        }
+        showSheet(sheet, holdContent())
+    }
+
+    private fun closeHoldSheet() {
+        holdSheet?.dismiss()
+        holdSheet = null
+    }
+
+    private fun holdContent(): View {
         val a = running ?: action
-        val top = ui.horizontal()
-        top.addView(ui.circleButton(R.drawable.ic_ui_close, "Cancel", 44, fill = DARK_PILL, tint = ON_DARK, stroke = null) { cancelHold() })
-        top.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(darkPill().apply {
-            addView(ui.text(a.label, 14f, ON_DARK, 600))
-            setPadding(ui.dp(14), ui.dp(8), ui.dp(14), ui.dp(8))
-        })
-        top.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(ui.space(), LinearLayout.LayoutParams(ui.dp(44), 1))
-        col.addView(top, ui.lp(height = ui.dp(48)))
-        col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
-        col.addView(MarkView(this, MarkView.Mode.SCANNING), ui.lp(ui.dp(276), ui.dp(276), gravity = Gravity.CENTER_HORIZONTAL))
-        col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
-        val titleView = ui.text(holdTitle, 30f, ON_DARK, 800).apply { gravity = Gravity.CENTER; letterSpacing = -0.025f }
-        holdTitleView = titleView
-        col.addView(titleView, ui.lp())
-        val hintView = ui.text(holdHint, 15f, if (holdHintBad) ON_DARK_BAD else ON_DARK_SOFT).apply {
+        val col = ui.vertical().apply { setPadding(ui.dp(24), ui.dp(4), ui.dp(24), ui.dp(20) + bottomInset) }
+        col.addView(ui.text(a.label, 20f, ui.color(R.color.fg), 600).apply { isAccessibilityHeading = true })
+        col.addView(ui.text(when (a) {
+            Action.PROVISION -> "Use a blank NTAG 424 DNA tag."
+            Action.CLAIM -> "Hold the tag that came with this card."
+            Action.RESET -> "Its keys go back to the factory ones."
+            Action.INFO -> "Any NTAG 424 DNA tag."
+            Action.TAP -> "Any tag set up with Knura."
+        }, 14f, ui.color(R.color.soft)), ui.lp(top = 4))
+        val ring = PulseRing(this, ui.color(R.color.accent), ui.color(R.color.s2), ui.color(R.color.line_strong)).apply { found = holdFound }
+        holdRing = ring
+        val art = FrameLayout(this)
+        art.addView(ring, FrameLayout.LayoutParams(ui.dp(200), ui.dp(200), Gravity.CENTER))
+        art.addView(ui.icon(if (holdFound) R.drawable.ic_k_nfc else R.drawable.ic_k_phone, 40, ui.color(R.color.accent)),
+            FrameLayout.LayoutParams(ui.dp(40), ui.dp(40), Gravity.CENTER))
+        col.addView(art, ui.lp(height = ui.dp(200), top = 16))
+        val title = ui.text(holdTitle, 15f, ui.color(R.color.fg), 500).apply {
             gravity = Gravity.CENTER
-            setLineSpacing(0f, 1.2f)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        holdHintView = hintView
-        col.addView(hintView, ui.lp(top = 8))
-        val steps = ui.horizontal(8).apply {
-            background = darkGlass()
-            setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(14))
+        holdTitleView = title
+        col.addView(title, ui.lp(top = 16))
+        val hint = ui.text(holdHint, 13f, ui.color(if (holdHintBad) R.color.bad else R.color.muted)).apply {
+            gravity = Gravity.CENTER
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
-        holdStepsView = steps
-        fillHoldSteps(steps, a)
-        col.addView(steps, ui.lp(top = 22))
+        holdHintView = hint
+        col.addView(hint, ui.lp(top = 4))
         if (a == Action.PROVISION || a == Action.RESET) {
-            val row = ui.horizontal(12).apply {
-                background = darkGlass()
-                setPadding(ui.dp(16), ui.dp(6), ui.dp(12), ui.dp(6))
-                minimumHeight = ui.dp(56)
-            }
-            val label = ui.text(getString(R.string.knura_keys), 14.5f, ON_DARK)
-            row.addView(label, LinearLayout.LayoutParams(0, WRAP, 1f))
-            val switch = Switch(this).apply {
-                isChecked = from == "knura"
-                contentDescription = getString(R.string.knura_keys)
-                thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(Color.WHITE, Color.parseColor("#B7C0CB")))
-                trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                    intArrayOf(Color.parseColor("#F28C3A"), Color.parseColor("#2C3846")))
-                setOnCheckedChangeListener { _, on -> from = if (on) "knura" else "factory" }
-            }
-            row.addView(switch)
-            col.addView(row, ui.lp(top = 10))
+            val row = ui.horizontal(12).apply { setPadding(ui.dp(16), ui.dp(6), ui.dp(12), ui.dp(6)); minimumHeight = ui.dp(56) }
+            row.addView(ui.text(getString(R.string.knura_keys), 14f, ui.color(R.color.fg)), LinearLayout.LayoutParams(0, WRAP, 1f))
+            val sw = ui.switch(from == "knura", getString(R.string.knura_keys)) { on -> from = if (on) "knura" else "factory" }
+            row.addView(sw)
+            row.setOnClickListener { sw.toggle() }
+            col.addView(ui.card(listOf(row)).apply { setCardBackgroundColor(ui.color(R.color.s2)) }, ui.lp(top = 16))
         }
-        col.addView(ui.button(getString(R.string.cancel), Ui.Kind.ON_DARK) { cancelHold() }, ui.lp(top = 14))
+        col.addView(ui.button(getString(R.string.cancel), Ui.Kind.TEXT) { cancelHold() }, ui.lp(WRAP, WRAP, top = 12, gravity = Gravity.CENTER_HORIZONTAL))
+        return col
     }
 
-    private fun fillHoldSteps(row: LinearLayout, a: Action) {
-        row.removeAllViews()
-        val names = listOf(getString(R.string.step_unlocked), if (holdFound) "Tag found" else "Waiting", a.short)
-        names.forEachIndexed { i, name ->
-            if (i > 0) row.addView(View(this).apply { setBackgroundColor(Color.argb(36, 255, 255, 255)) },
-                LinearLayout.LayoutParams(0, 1, 1f))
-            val item = ui.horizontal(7)
-            item.addView(stepIcon(holdSteps[i], onDark = true, small = true))
-            item.addView(ui.text(name, 13f, if (holdSteps[i] == Step.PENDING) ON_DARK_MUTED else ON_DARK,
-                if (holdSteps[i] == Step.ACTIVE) 600 else 400))
-            row.addView(item)
+    /** Shows the hold sheet's new words without rebuilding it. */
+    private fun updateHold() {
+        holdTitleView?.text = holdTitle
+        holdHintView?.apply {
+            text = holdHint
+            setTextColor(ui.color(if (holdHintBad) R.color.bad else R.color.muted))
         }
+        holdRing?.found = holdFound
     }
 
     private fun result(): View {
         val r = shown ?: return home()
-        val good = r.result.good
-        return tabPage(if (good) R.color.glow_ok else R.color.glow_bad) { outer ->
-            val col = centered(outer)
-            val top = ui.horizontal()
-            top.addView(ui.circleButton(R.drawable.ic_ui_close, getString(R.string.close), 44) { closeResult() })
-            top.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
-            top.addView(ui.text(r.label, 15f, ui.color(R.color.fg), 600))
-            top.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
-            top.addView(ui.space(), LinearLayout.LayoutParams(ui.dp(44), 1))
-            col.addView(top, ui.lp(height = ui.dp(48)))
-            col.addView(MarkView(this, if (good) MarkView.Mode.VERIFIED else MarkView.Mode.REJECTED),
-                ui.lp(ui.dp(190), ui.dp(190), top = 8, gravity = Gravity.CENTER_HORIZONTAL))
-            col.addView(ui.text(r.result.title, 30f, ui.color(R.color.fg), 800).apply {
+        val tone = when {
+            !r.result.good -> R.color.bad
+            r.neutral -> R.color.soft
+            else -> R.color.ok
+        }
+        return flowPage(appBar(r.label, { closeResult() }, close = true, titleSp = 16f, titleColor = ui.color(R.color.soft))) { col ->
+            val badge = FrameLayout(this).apply {
+                background = ui.oval(if (r.neutral && r.result.good) ui.color(R.color.s2) else Themes.withAlpha(ui.color(tone), 0x29))
+                addView(ui.icon(when {
+                    !r.result.good -> R.drawable.ic_k_x
+                    r.neutral -> R.drawable.ic_k_info
+                    else -> R.drawable.ic_k_check
+                }, 48, ui.color(tone)), FrameLayout.LayoutParams(ui.dp(48), ui.dp(48), Gravity.CENTER))
+            }
+            col.addView(badge, ui.lp(ui.dp(96), ui.dp(96), top = 24, gravity = Gravity.CENTER_HORIZONTAL))
+            col.addView(ui.text(r.result.title, 26f, ui.color(R.color.fg), 600).apply {
                 gravity = Gravity.CENTER
-                letterSpacing = -0.025f
                 accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-            }, ui.lp())
-            col.addView(ui.text(r.result.subtitle, 15f, ui.color(R.color.soft)).apply {
-                gravity = Gravity.CENTER
-                setLineSpacing(0f, 1.2f)
-            }, ui.lp(top = 8))
-            if (r.result.rows.isNotEmpty()) {
-                val card = ui.vertical().apply {
-                    background = ui.glass(22f)
-                    setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4))
+            }, ui.lp(top = 20))
+            col.addView(ui.text(r.result.subtitle, 15f, ui.color(R.color.soft)).apply { gravity = Gravity.CENTER }, ui.lp(top = 8))
+            val rows = r.result.rows.filter { it.second.isNotBlank() }.map { (name, value) ->
+                val uidRow = name == "UID"
+                val mono = uidRow || value.startsWith("http") || value.startsWith("#")
+                if (uidRow) {
+                    val title = tagName(value)
+                    if (title != null) ui.keyValue("Tag", title) else ui.keyValue(name, value, mono = true)
+                } else {
+                    ui.keyValue(name, value, mono = mono)
                 }
-                r.result.rows.forEachIndexed { i, (name, value) ->
-                    val row = ui.horizontal(16).apply { minimumHeight = ui.dp(48) }
-                    row.addView(ui.label(name))
-                    row.addView(ui.text(value, if (name == "UID" || value.startsWith("http")) 13f else 13.5f, ui.color(R.color.fg),
-                        mono = name == "UID" || value.startsWith("http")).apply {
-                        gravity = Gravity.END
-                        setTextIsSelectable(true)
-                    }, LinearLayout.LayoutParams(0, WRAP, 1f))
-                    card.addView(row)
-                    if (i < r.result.rows.size - 1) card.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
-                }
-                col.addView(card, ui.lp(top = 24))
             }
+            if (rows.isNotEmpty()) col.addView(ui.card(rows), ui.lp(top = 24))
             if (r.log.isNotBlank()) {
-                val logCard = ui.vertical(10).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14)) }
-                ui.pressable(logCard, ui.glass(22f)) { logOpen = !logOpen; render() }
-                val head = ui.horizontal(10)
-                head.addView(ui.text(getString(R.string.what_knurd_did), 14.5f, ui.color(R.color.fg), 600), LinearLayout.LayoutParams(0, WRAP, 1f))
-                head.addView(ui.icon(R.drawable.ic_ui_chevron, 16, ui.color(R.color.muted)).apply { rotation = if (logOpen) 90f else 0f })
-                logCard.addView(head)
-                if (logOpen) {
-                    logCard.addView(ui.text(r.log.trimEnd(), 12f, Color.parseColor("#D5DDE6"), mono = true).apply {
-                        background = ui.rounded(Color.parseColor("#070A0E"), 12f)
-                        setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
-                        setTextIsSelectable(true)
-                    })
+                val head = ui.row(R.drawable.ic_k_code, getString(R.string.what_knurd_did), if (logOpen) "Tap to hide" else "Tap to show",
+                    end = ui.icon(R.drawable.ic_k_chev, 18, ui.color(R.color.muted)).apply { rotation = if (logOpen) 90f else 0f }) {
+                    logOpen = !logOpen
+                    render()
                 }
-                col.addView(logCard, ui.lp(top = 16))
+                val logCard = ui.card(listOf(head))
+                if (logOpen) {
+                    ui.inside(logCard).addView(codeBox(r.log.trimEnd()), ui.lp(start = 16, end = 16, bottom = 16))
+                }
+                col.addView(logCard, ui.lp(top = 12))
             }
-            val buttons = ui.horizontal(10)
-            buttons.addView(ui.button(getString(R.string.copy_details), Ui.Kind.OUTLINE) { copyDetails() }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            col.addView(ui.space(16, 1f), LinearLayout.LayoutParams(1, 0, 1f).apply { height = ui.dp(16) })
+            val newUid = r.result.rows.firstOrNull { it.first == "UID" }?.second
+            if (r.result.good && newUid != null && (action == Action.PROVISION || action == Action.CLAIM) && r.again != null) {
+                col.addView(ui.button(if (tagName(newUid) == null) "Name this tag" else "Rename this tag", full = true) { renameTag(newUid) },
+                    ui.lp(top = 16))
+            }
             if (r.again != null) {
-                buttons.addView(ui.button(r.again) {
+                col.addView(ui.button(r.again, Ui.Kind.OUTLINED, full = true) {
                     val pack = packCard
                     if (action == Action.CLAIM && pack != null && running == null) begin(Action.CLAIM, pack) else start(action)
-                }, LinearLayout.LayoutParams(0, WRAP, 1f))
+                }, ui.lp(top = 8))
             }
-            col.addView(buttons, ui.lp(top = 24))
+            col.addView(ui.button(getString(R.string.copy_details), Ui.Kind.TEXT, icon = R.drawable.ic_k_copy) { copyDetails() },
+                ui.lp(WRAP, WRAP, top = 4, gravity = Gravity.CENTER_HORIZONTAL))
             if (!resultFelt) {
                 resultFelt = true
-                root.post { feel(if (good) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT) }
+                root.post { feel(if (r.result.good) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.REJECT) }
             }
         }
     }
@@ -1171,81 +1187,113 @@ class MainActivity : Activity() {
         go(Screen.TAG)
     }
 
-    private fun tagDetail(): View = tabPage { outer ->
-        val col = centered(outer)
-        val uid = openTag ?: return@tabPage
-        val s = snapshot
-        val info = s?.tags?.firstOrNull { it.uid == uid }
-        val taps = s?.taps?.filter { it.uid == uid }.orEmpty()
-        val top = ui.horizontal()
-        top.addView(ui.circleButton(R.drawable.ic_ui_back, "Back", 44) { go(tagFrom) })
-        top.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(ui.text("Tag", 15f, ui.color(R.color.fg), 600))
-        top.addView(ui.space(), LinearLayout.LayoutParams(0, 1, 1f))
-        top.addView(ui.space(), LinearLayout.LayoutParams(ui.dp(44), 1))
-        col.addView(top, ui.lp(height = ui.dp(48)))
-        noticeLine(col, onDark = false)
+    private fun tagDetail(): View {
+        val uid = openTag ?: return tags()
+        val rename = ui.iconButton(R.drawable.ic_k_edit, "Rename") { renameTag(uid) }
+        return subPage("", { go(tagFrom) }, actions = listOf(rename)) { col ->
+            val s = snapshot
+            val info = s?.tags?.firstOrNull { it.uid == uid }
+            val mine = s?.taps?.filter { it.uid == uid }.orEmpty()
+            noticeLine(col)
+            val hero = ui.vertical().apply { gravity = Gravity.CENTER_HORIZONTAL }
+            hero.addView(FrameLayout(this).apply {
+                background = ui.rounded(ui.color(R.color.s2), 20f, ui.color(R.color.line))
+                addView(ui.icon(TagIcons.of(info?.icon), 32, ui.color(R.color.fg)), FrameLayout.LayoutParams(ui.dp(32), ui.dp(32), Gravity.CENTER))
+            }, LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)))
+            hero.addView(ui.text(tagTitle(uid), 22f, ui.color(R.color.fg), 600).apply {
+                gravity = Gravity.CENTER
+                isAccessibilityHeading = true
+            }, ui.lp(WRAP, WRAP, top = 12))
+            hero.addView(ui.text(uid, 12f, ui.color(R.color.muted), mono = true).apply { setTextIsSelectable(true) }, ui.lp(WRAP, WRAP, top = 2))
+            val pills = ui.horizontal(8)
+            if (info != null) pills.addView(ui.pill("Knura keys", ui.color(R.color.ok), R.drawable.ic_k_check))
+            pills.addView(ui.pill("NTAG 424 DNA"))
+            hero.addView(pills, ui.lp(WRAP, WRAP, top = 14))
+            col.addView(hero, ui.lp(top = 4))
 
-        val head = ui.horizontal(14)
-        head.addView(ui.iconBox(R.drawable.ic_ui_tag, 64, 30, ui.color(R.color.accent_stroke), ui.color(R.color.accent_tint), 20f),
-            LinearLayout.LayoutParams(ui.dp(64), ui.dp(64)))
-        val words = ui.vertical(4)
-        val named = tagName(uid)
-        words.addView(ui.text(named ?: "Unnamed tag", 24f, ui.color(R.color.fg), 700).apply {
-            letterSpacing = -0.02f
-            contentDescription = (named ?: "Unnamed tag") + ". Double tap to rename."
-            setOnClickListener { renameTag(uid) }
-        })
-        words.addView(ui.text(uid, 12.5f, ui.color(R.color.muted), mono = true).apply { setTextIsSelectable(true) })
-        head.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (info != null) head.addView(ui.statusPill("Signed", ui.color(R.color.ok), ui.color(R.color.ok_text), ui.color(R.color.ok_tint)))
-        col.addView(head, ui.lp(top = 12))
+            val weekAgo = Instant.now().minus(Duration.ofDays(7))
+            val stopped = mine.count { !it.ok }
+            val kpis = ui.horizontal().apply {
+                background = ui.rounded(ui.color(R.color.line), 12f)
+                clipToOutline = true
+            }
+            kpis.addView(kpi("This week", mine.count { it.ok && it.time.isAfter(weekAgo) }.toString()), LinearLayout.LayoutParams(0, MATCH, 1f))
+            kpis.addView(kpi("Tap number", info?.lastCounter?.let { "#$it" } ?: "–", mono = true),
+                LinearLayout.LayoutParams(0, MATCH, 1f).apply { marginStart = 1 })
+            kpis.addView(kpi("Stopped", stopped.toString(), color = if (stopped > 0) ui.color(R.color.bad) else null),
+                LinearLayout.LayoutParams(0, MATCH, 1f).apply { marginStart = 1 })
+            col.addView(kpis, ui.lp(top = 16))
 
-        val weekStart = Instant.now().minus(java.time.Duration.ofDays(7))
-        val stats = ui.horizontal(8)
-        stats.addView(stat(taps.count { it.ok && it.time.isAfter(weekStart) }.toString(), "this week"), LinearLayout.LayoutParams(0, WRAP, 1f))
-        stats.addView(stat(info?.lastCounter?.toString() ?: "–", "all time"), LinearLayout.LayoutParams(0, WRAP, 1f))
-        stats.addView(stat(taps.count { !it.ok }.toString(), "rejected"), LinearLayout.LayoutParams(0, WRAP, 1f))
-        col.addView(stats, ui.lp(top = 18))
+            if (s != null) {
+                col.addView(ui.section("Taps per day", note = "Last 14 days"), ui.lp(top = 12))
+                val chart = ui.card()
+                ui.inside(chart).addView(BarsView(this, ui.color(R.color.bar), ui.color(R.color.muted), labels = true).apply {
+                    setValues(days(mine, 14), LocalDate.now(zone))
+                }, ui.lp(height = ui.dp(120), top = 12, bottom = 8, start = 12, end = 12))
+                col.addView(chart)
+            }
 
-        col.addView(ui.label("When tapped"), ui.lp(top = 22))
-        val action = ui.vertical(10).apply {
-            background = ui.glass(22f)
-            setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(14))
+            col.addView(ui.section("When it's tapped"), ui.lp(top = 12))
+            val lastRan = mine.firstOrNull { it.ok }
+            col.addView(ui.card(listOf(ui.row(R.drawable.ic_k_bolt, when {
+                lastRan == null -> "No genuine taps yet"
+                lastRan.actions == 0 -> "Last tap ran no actions"
+                lastRan.actions == 1 -> "Last tap ran 1 action"
+                else -> "Last tap ran ${lastRan.actions} actions"
+            }, "Pick what it does on $where's dashboard", wrapSub = true,
+                end = ui.icon(R.drawable.ic_k_ext, 16, ui.color(R.color.muted))) { open("https://docs.knura.io") })))
+
+            col.addView(ui.section("Recent taps", note = if (mine.size == 1) "1 tap" else "${mine.size} taps"), ui.lp(top = 12))
+            if (mine.isEmpty()) {
+                col.addView(ui.card().also {
+                    ui.inside(it).addView(emptyNote("No taps yet", if (s == null) "Unlock to see this tag's taps."
+                        else "${where.replaceFirstChar { c -> c.uppercase() }} doesn't remember any taps from this tag."))
+                })
+            } else {
+                col.addView(ui.card(mine.take(6).map { tap ->
+                    val tone = ui.color(if (tap.ok) R.color.ok else R.color.bad)
+                    ui.row(if (tap.ok) R.drawable.ic_k_phone else R.drawable.ic_k_warn, Words.result(tap.status),
+                        Words.tapDetail(tap), titleColor = if (tap.ok) ui.color(R.color.fg) else tone,
+                        iconTint = if (tap.ok) ui.color(R.color.soft) else tone,
+                        end = ui.text(Words.short(tap.time, zone), 12f, ui.color(R.color.muted))) { tapSheet(tap) }
+                }))
+            }
+
+            val buttons = ui.horizontal(8)
+            buttons.addView(ui.button("Rename", Ui.Kind.TONAL, icon = R.drawable.ic_k_edit) { renameTag(uid) }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            buttons.addView(ui.button("Reset tag", Ui.Kind.DANGER, icon = R.drawable.ic_k_reset) { confirmReset() }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            col.addView(buttons, ui.lp(top = 16))
+            if (s != null) updatedLine(col, s)
         }
-        val actionRow = ui.horizontal(12)
-        actionRow.addView(ui.iconBox(R.drawable.ic_ui_pulse, 40, 20, ui.color(R.color.accent_stroke), ui.color(R.color.icon_bg), 13f),
-            LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
-        val lastRan = taps.firstOrNull { it.ok }
-        val aw = ui.vertical(2)
-        aw.addView(ui.text(when {
-            lastRan == null -> "No verified taps yet"
-            lastRan.actions == 0 -> "Last tap ran no actions"
-            lastRan.actions == 1 -> "Last tap ran 1 action"
-            else -> "Last tap ran ${lastRan.actions} actions"
-        }, 14.5f, ui.color(R.color.fg), 600))
-        aw.addView(ui.text(if (hosted) "Pick what it does on your account's dashboard."
-            else "Your server runs the knot for this tag from knurgN's settings.", 12.5f, ui.color(R.color.muted)))
-        actionRow.addView(aw, LinearLayout.LayoutParams(0, WRAP, 1f))
-        action.addView(actionRow)
-        action.addView(ui.button("How to set actions", Ui.Kind.OUTLINE, 44) {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://docs.knura.io")))
-        }.apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) })
-        col.addView(action, ui.lp(top = 10))
+    }
 
-        col.addView(sectionHead("Recent taps", "See all") { go(Screen.TAPS) }, ui.lp(top = 18))
-        if (taps.isEmpty()) {
-            col.addView(ui.text(if (s == null) "Unlock to see this tag's taps." else "Your server doesn't remember any taps from this tag.",
-                14f, ui.color(R.color.muted)), ui.lp(top = 6))
-        } else {
-            col.addView(tapCard(taps.take(5)), ui.lp(top = 6))
+    private fun kpi(label: String, value: String, mono: Boolean = false, color: Int? = null): View = ui.vertical(2).apply {
+        setBackgroundColor(ui.color(R.color.card))
+        setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
+        addView(ui.singleLine(ui.text(label, 12f, ui.color(R.color.muted))))
+        addView(ui.singleLine(ui.text(value, if (mono) 17f else 20f, color ?: ui.color(R.color.fg), if (mono) 400 else 600, mono = mono)))
+    }
+
+    /** Genuine taps per day for the last [n] days, oldest first. */
+    private fun days(taps: List<Snapshot.Tap>, n: Int): IntArray {
+        val today = LocalDate.now(zone)
+        val out = IntArray(n)
+        for (t in taps) {
+            if (!t.ok) continue
+            val ago = Duration.between(t.time.atZone(zone).toLocalDate().atStartOfDay(), today.atStartOfDay()).toDays()
+            if (ago in 0 until n) out[n - 1 - ago.toInt()]++
         }
+        return out
+    }
 
-        val buttons = ui.horizontal(10)
-        buttons.addView(ui.button("Rename", Ui.Kind.OUTLINE, 52) { renameTag(uid) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        buttons.addView(ui.button("Reset tag", Ui.Kind.DANGER, 52) { start(Action.RESET) }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        col.addView(buttons, ui.lp(top = 22))
-        if (s != null) updatedLine(col, s)
+    /** Asks before a reset, which can't be undone from the phone. */
+    private fun confirmReset() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Reset a tag?")
+            .setMessage("Its keys go back to the factory ones. It stops working with Knura until you set it up again.")
+            .setPositiveButton("Reset") { _, _ -> start(Action.RESET) }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun addNotes(found: List<Note>) {
@@ -1262,92 +1310,39 @@ class MainActivity : Activity() {
         go(Screen.NOTES)
     }
 
-    private fun notifications(): View = tabPage { outer ->
-        val col = centered(outer)
-        val top = ui.horizontal(10)
-        top.addView(ui.circleButton(R.drawable.ic_ui_back, "Back", 44) { go(Screen.HOME) })
-        top.addView(pageTitle("Notifications"), LinearLayout.LayoutParams(0, WRAP, 1f))
-        if (notesShown.isNotEmpty()) {
-            top.addView(ui.text("Clear", 14f, ui.color(R.color.accent_text), 500).apply {
-                setPadding(ui.dp(10), ui.dp(12), ui.dp(4), ui.dp(12))
-                setOnClickListener {
-                    notes = emptyList()
-                    notesShown = emptyList()
-                    prefs.edit().remove("notes").apply()
-                    render()
-                }
-            })
+    private fun notifications(): View {
+        val clear = ui.button("Clear all", Ui.Kind.TEXT, small = true) {
+            notes = emptyList()
+            notesShown = emptyList()
+            prefs.edit().remove("notes").apply()
+            render()
         }
-        col.addView(top, ui.lp(height = ui.dp(52)))
-        col.addView(ui.text("Rejected taps, new tags and tokens, and the server going offline show up here when the app checks your server. " +
-            "Alerts while the app is closed need a server update that is still to come.", 13f, ui.color(R.color.muted)).apply {
-            background = ui.rounded(ui.color(R.color.icon_bg), 16f)
-            setPadding(ui.dp(14), ui.dp(12), ui.dp(14), ui.dp(12))
-            setLineSpacing(0f, 1.15f)
-        }, ui.lp(top = 12))
-        if (notesShown.isEmpty()) {
-            val box = ui.vertical().apply { gravity = Gravity.CENTER_HORIZONTAL }
-            box.addView(ui.iconBox(R.drawable.ic_ui_bell, 72, 30, ui.color(R.color.muted), ui.color(R.color.icon_bg), 24f),
-                ui.lp(ui.dp(72), ui.dp(72), top = 48))
-            box.addView(ui.text("Nothing yet", 18f, ui.color(R.color.fg), 600), ui.lp(WRAP, WRAP, top = 14))
-            box.addView(ui.text("You're all caught up.", 14f, ui.color(R.color.muted)), ui.lp(WRAP, WRAP, top = 4))
-            col.addView(box)
-            return@tabPage
-        }
-        val today = Instant.now().atZone(zone).toLocalDate()
-        val groups = notesShown.groupBy { if (it.time.atZone(zone).toLocalDate() == today) "Today" else "Earlier" }
-        for (name in listOf("Today", "Earlier")) {
-            val list = groups[name] ?: continue
-            col.addView(ui.label(name), ui.lp(top = 20))
-            val card = ui.vertical().apply {
-                background = ui.glass(22f)
-                setPadding(ui.dp(14), ui.dp(4), ui.dp(14), ui.dp(4))
+        return subPage("Notifications", { go(Screen.HOME) }, actions = if (notesShown.isEmpty()) emptyList() else listOf(clear)) { col ->
+            if (notesShown.isEmpty()) {
+                val box = ui.vertical().apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(ui.dp(16), ui.dp(64), ui.dp(16), 0) }
+                box.addView(ui.iconBox(R.drawable.ic_k_bell, 56, 24, ui.color(R.color.soft), ui.color(R.color.s3), 28f))
+                box.addView(ui.text("You're all caught up", 15f, ui.color(R.color.fg), 600), ui.lp(WRAP, WRAP, top = 12))
+                box.addView(ui.text("Stopped taps, new tags and tokens, and $where going offline show up here.", 14f, ui.color(R.color.muted))
+                    .apply { gravity = Gravity.CENTER }, ui.lp(top = 4))
+                col.addView(box)
+            } else {
+                col.addView(ui.card(notesShown.map { n ->
+                    val (icon, tint) = when (n.kind) {
+                        Note.Kind.BAD -> R.drawable.ic_k_warn to ui.color(R.color.bad)
+                        Note.Kind.WARN -> R.drawable.ic_k_warn to ui.color(R.color.warn)
+                        Note.Kind.OK -> R.drawable.ic_k_tag to ui.color(R.color.soft)
+                        Note.Kind.INFO -> R.drawable.ic_k_key to ui.color(R.color.soft)
+                    }
+                    ui.row(icon, n.title, n.body, iconTint = tint, wrapSub = true,
+                        end = ui.text(Words.short(n.time, zone), 12f, ui.color(R.color.muted))).apply {
+                        gravity = Gravity.TOP
+                        if (n.unread) contentDescription = "New. ${n.title}. ${n.body}"
+                    }
+                }))
             }
-            list.forEachIndexed { i, n ->
-                val row = ui.horizontal(12).apply {
-                    gravity = Gravity.TOP
-                    setPadding(0, ui.dp(12), 0, ui.dp(12))
-                }
-                val (icon, fg, tint) = when (n.kind) {
-                    Note.Kind.BAD -> Triple(R.drawable.ic_ui_shield_x, ui.color(R.color.bad_text), ui.color(R.color.bad_tint))
-                    Note.Kind.OK -> Triple(R.drawable.ic_ui_check, ui.color(R.color.ok_text), ui.color(R.color.ok_tint))
-                    Note.Kind.INFO -> Triple(R.drawable.ic_ui_key, ui.color(R.color.accent_text), ui.color(R.color.accent_tint))
-                    Note.Kind.WARN -> Triple(R.drawable.ic_ui_link_off, ui.color(R.color.soft), ui.color(R.color.icon_bg))
-                }
-                row.addView(ui.iconBox(icon, 38, 18, fg, tint, 12f), LinearLayout.LayoutParams(ui.dp(38), ui.dp(38)))
-                val w = ui.vertical(3)
-                val titleRow = ui.horizontal(8)
-                titleRow.addView(ui.text(n.title, 14.5f, ui.color(R.color.fg), 600), LinearLayout.LayoutParams(0, WRAP, 1f))
-                titleRow.addView(ui.text(Words.clock(n.time, zone), 12f, ui.color(R.color.muted)))
-                if (n.unread) {
-                    titleRow.addView(View(this).apply {
-                        background = ui.oval(ui.color(R.color.accent))
-                        contentDescription = "New"
-                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-                    }, LinearLayout.LayoutParams(ui.dp(8), ui.dp(8)))
-                }
-                w.addView(titleRow)
-                w.addView(ui.text(n.body, 13f, ui.color(R.color.muted)).apply { setLineSpacing(0f, 1.15f) })
-                row.addView(w, LinearLayout.LayoutParams(0, WRAP, 1f))
-                card.addView(row)
-                if (i < list.size - 1) card.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
-            }
-            col.addView(card, ui.lp(top = 10))
+            col.addView(ui.text("The app checks $where when you open it. Alerts while the app is closed need a server update that is still to come.",
+                12f, ui.color(R.color.muted)), ui.lp(top = 12, start = 4))
         }
-    }
-
-    /** Home's prompt to set up a first tag, while the server has none. */
-    private fun firstTagCard(): View {
-        val card = ui.horizontal(14).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(14), ui.dp(14)) }
-        ui.pressable(card, ui.rounded(ui.color(R.color.accent_tint), 22f, ui.color(R.color.accent_stroke) and 0x00FFFFFF or 0x66000000)) { startWalk() }
-        card.addView(ui.iconBox(R.drawable.ic_ui_plus, 44, 22, ui.color(R.color.on_accent), ui.color(R.color.accent), 14f),
-            LinearLayout.LayoutParams(ui.dp(44), ui.dp(44)))
-        val w = ui.vertical(2)
-        w.addView(ui.text("Set up your first tag", 15f, ui.color(R.color.fg), 600))
-        w.addView(ui.text("Five quick steps, start to first tap", 12.5f, ui.color(R.color.muted)))
-        card.addView(w, LinearLayout.LayoutParams(0, WRAP, 1f))
-        card.addView(ui.icon(R.drawable.ic_ui_chevron, 16, ui.color(R.color.accent_text)))
-        return card
     }
 
     private fun startWalk() {
@@ -1365,62 +1360,56 @@ class MainActivity : Activity() {
         if (show) showHome(null)
     }
 
-    private fun walk(): View = glowPage { col ->
-        val steps = listOf(
-            "Get a blank tag" to "Any NTAG 424 DNA tag works, including the round ones from a Knura pack.",
-            "Hold it to the back of your phone" to "Keep it still for a moment. Your server writes the tag its own keys, and they never touch the phone.",
-            "Choose what it does" to (if (hosted) "On your account's dashboard, pick an action for the tag, like turning on a light or sending a webhook. You can change it any time."
-                else "In knurgN's settings on your server, give the tag a knot, like turning on a light in Home Assistant or sending a webhook. You can change it any time."),
-            "Stick it where you will tap it" to "A door frame, desk or cabinet. Peel off the back and press firmly for a few seconds.",
-            "Give it a try" to "Tap the tag with your phone. When the logo turns green, your server has checked it.",
-        )
+    private fun walk(): View {
         val step = walkStep.coerceIn(0, 4)
-        val top = ui.horizontal(6)
-        for (i in 0..4) {
-            top.addView(View(this).apply {
-                background = ui.rounded(if (i <= step) Color.parseColor("#F28C3A") else Color.argb(46, 255, 255, 255), 2f)
-            }, LinearLayout.LayoutParams(0, ui.dp(4), 1f))
-        }
-        top.addView(ui.text("Skip", 14f, ON_DARK_SOFT, 500).apply {
-            setPadding(ui.dp(12), ui.dp(12), ui.dp(4), ui.dp(12))
-            setOnClickListener { endWalk() }
-        })
-        top.contentDescription = "Step ${step + 1} of 5"
-        col.addView(top, ui.lp(height = ui.dp(48)))
-        col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
-        col.addView(WalkView(this, step), ui.lp(ui.dp(280), ui.dp(280), gravity = Gravity.CENTER_HORIZONTAL))
-        col.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(1, 0, 1f))
-        col.addView(kicker("Step ${step + 1} of 5"))
-        col.addView(ui.text(steps[step].first, 28f, ON_DARK, 800).apply {
-            letterSpacing = -0.025f
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }, ui.lp(top = 10))
-        col.addView(ui.text(steps[step].second, 15.5f, ON_DARK_SOFT).apply { setLineSpacing(0f, 1.25f) }, ui.lp(top = 10))
-        if (step == 2) {
-            col.addView(ui.text("How to set actions", 14.5f, ON_DARK_ACCENT, 600).apply {
-                minHeight = ui.dp(44)
-                gravity = Gravity.CENTER_VERTICAL
-                setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://docs.knura.io"))) }
-            }, ui.lp(top = 4))
-        }
-        noticeLine(col, onDark = true)
-        val buttons = ui.horizontal(10)
-        if (step > 0) {
-            buttons.addView(ui.button("Back", Ui.Kind.ON_DARK) { walkStep--; render() }, LinearLayout.LayoutParams(0, WRAP, 1f))
-        }
-        val (label, next) = when (step) {
-            1 -> "Hold the tag now" to { walking = true; start(Action.PROVISION) }
-            4 -> "Tap it now" to { walking = true; start(Action.TAP) }
-            else -> "Continue" to { walkStep++; render() }
-        }
-        buttons.addView(ui.button(label, Ui.Kind.ORANGE) { next() }, LinearLayout.LayoutParams(0, WRAP, if (step > 0) 1.6f else 1f))
-        col.addView(buttons, ui.lp(top = 24))
-        if (step == 1 || step == 4) {
-            col.addView(ui.text(if (step == 1) "Already set it up? Skip this step" else "Done for now", 14f, ON_DARK_MUTED, 500).apply {
-                gravity = Gravity.CENTER
-                minHeight = ui.dp(44)
-                setOnClickListener { if (step == 1) { walkStep = 2; render() } else endWalk() }
-            }, ui.lp(top = 6))
+        val steps = listOf(
+            Triple(R.drawable.ic_k_tag, "Get a blank tag", "Any NTAG 424 DNA tag works, including the round ones from a Knura pack."),
+            Triple(R.drawable.ic_k_key, "Set it up", "Hold it to the back of your phone. $where writes the tag its own keys, and they never touch the phone."
+                .replaceFirstChar { it.uppercase() }),
+            Triple(R.drawable.ic_k_sticker, "Stick it where you'll tap it", "A desk, a shelf or next to a lamp. Peel off the back and press firmly for a few seconds."),
+            Triple(R.drawable.ic_k_bolt, "Choose what it does", if (hosted) "On your account's dashboard, turn on an action for the tag, like a webhook. Change it any time."
+                else "On your server's dashboard, turn on an action for the tag, like a light in Home Assistant or a webhook. Change it any time."),
+            Triple(R.drawable.ic_k_nfc, "Give it a try", "Tap the tag with your phone. When the check turns green, $where has checked it."),
+        )
+        val skip = ui.button("Skip", Ui.Kind.TEXT, small = true) { endWalk() }
+        val bar = appBar("Step ${step + 1} of 5", { endWalk() }, close = true, actions = listOf(skip), titleSp = 14f, titleColor = ui.color(R.color.muted))
+        return flowPage(bar) { col ->
+            val dots = ui.horizontal(6)
+            for (i in 0..4) {
+                dots.addView(View(this).apply { background = ui.rounded(ui.color(if (i <= step) R.color.accent else R.color.line_strong), 2f) },
+                    LinearLayout.LayoutParams(ui.dp(20), ui.dp(4)))
+            }
+            dots.contentDescription = "Step ${step + 1} of 5"
+            col.addView(dots)
+            val art = FrameLayout(this).apply { background = ui.rounded(ui.color(R.color.card), 20f, if (ui.night) null else ui.color(R.color.line)) }
+            art.addView(ui.iconBox(steps[step].first, 120, 48, ui.color(R.color.soft), ui.color(R.color.s3), 60f).apply {
+                background = ui.oval(ui.color(R.color.s3), ui.color(R.color.line_strong))
+            }, FrameLayout.LayoutParams(ui.dp(120), ui.dp(120), Gravity.CENTER))
+            col.addView(art, ui.lp(height = ui.dp(220), top = 20))
+            col.addView(ui.text(steps[step].second, 26f, ui.color(R.color.fg), 600).apply {
+                accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+            }, ui.lp(top = 28))
+            col.addView(ui.text(steps[step].third, 15f, ui.color(R.color.soft)), ui.lp(top = 10))
+            if (step == 3) {
+                col.addView(ui.button("How to set actions", Ui.Kind.TEXT, icon = R.drawable.ic_k_ext) { open("https://docs.knura.io") },
+                    ui.lp(WRAP, WRAP, top = 4))
+            }
+            noticeLine(col)
+            col.addView(ui.space(16, 1f), LinearLayout.LayoutParams(1, 0, 1f).apply { height = ui.dp(16) })
+            val buttons = ui.horizontal(8)
+            if (step > 0) buttons.addView(ui.button("Back", Ui.Kind.OUTLINED, full = true) { walkStep--; render() })
+            val (label, next) = when (step) {
+                1 -> "Set up a tag now" to { walking = true; start(Action.PROVISION) }
+                4 -> getString(R.string.check_a_tap) to { walking = true; start(Action.TAP) }
+                else -> "Continue" to { walkStep++; render() }
+            }
+            buttons.addView(ui.button(label, full = true) { next() }, LinearLayout.LayoutParams(0, WRAP, 1f))
+            col.addView(buttons, ui.lp(top = 16))
+            if (step == 1 || step == 4) {
+                col.addView(ui.button(if (step == 1) "Already set it up? Skip this step" else "Done for now", Ui.Kind.TEXT) {
+                    if (step == 1) { walkStep = 2; render() } else endWalk()
+                }, ui.lp(WRAP, WRAP, top = 4, gravity = Gravity.CENTER_HORIZONTAL))
+            }
         }
     }
 
@@ -1432,7 +1421,11 @@ class MainActivity : Activity() {
             screen = Screen.WALK
             render()
         } else {
-            showHome("Cancelled.")
+            notice = "Cancelled."
+            noticeBad = false
+            screen = if (holdUnder in TABS || holdUnder == Screen.TAG) holdUnder else Screen.HOME
+            if (!vault.isPaired()) screen = Screen.WELCOME
+            render()
         }
     }
 
@@ -1459,181 +1452,112 @@ class MainActivity : Activity() {
         if (prefs.getBoolean("haptics", true)) root.performHapticFeedback(constant)
     }
 
-    private fun settings(): View = tabPage { outer ->
-        val col = centered(outer)
-        val top = ui.horizontal(10)
-        top.addView(ui.circleButton(R.drawable.ic_ui_back, "Back", 44) { go(settingsFrom) })
-        top.addView(pageTitle("Settings"), LinearLayout.LayoutParams(0, WRAP, 1f))
-        col.addView(top, ui.lp(height = ui.dp(52)))
-        noticeLine(col, onDark = false)
+    private fun settings(): View = subPage("Settings", { go(settingsFrom) }) { col ->
+        noticeLine(col)
+        col.addView(ui.card(listOf(ui.row(R.drawable.ic_k_user, "Your name", prefs.getString("name", null) ?: "Not set") { editName() })),
+            ui.lp(top = 4))
 
-        col.addView(ui.label("You"), ui.lp(top = 18))
-        col.addView(settingsCard(listOf(
-            settingRow(R.drawable.ic_ui_home, "Your name", prefs.getString("name", null) ?: "Not set") { editName() },
-        )), ui.lp(top = 10))
-
-        col.addView(ui.label("Appearance"), ui.lp(top = 20))
-        val looks = mutableListOf<View>()
-        if (android.os.Build.VERSION.SDK_INT >= 31) looks += themeRow()
-        looks += lookRow()
-        if (prefs.getString("look", "default") == "custom") looks += accentRow()
-        looks += switchRow(R.drawable.ic_ui_theme, "Holiday themes by date",
-            if (prefs.getBoolean("holidays", true)) Holidays.status(LocalDate.now(zone)) else "Off. Pick a holiday below to keep it on.",
-            prefs.getBoolean("holidays", true)) { on ->
+        col.addView(ui.section("Appearance"), ui.lp(top = 12))
+        val look = ui.card()
+        val inner = ui.inside(look)
+        val chooser = ui.vertical(4).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(8)) }
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            if (Themes.alwaysDark) {
+                chooser.addView(ui.text("Midnight is always dark.", 13f, ui.color(R.color.muted)), ui.lp(bottom = 4))
+            } else {
+                val chosen = prefs.getString("theme", "system")
+                chooser.addView(chipGroup(listOf("dark" to "Dark", "light" to "Light", "system" to "Match phone").map { (key, word) ->
+                    ui.chip(word, key == chosen) { chooseTheme(key) }
+                }))
+            }
+        }
+        val chosenLook = prefs.getString("look", "default")
+        chooser.addView(chipGroup(Themes.LOOKS.map { (id, name) -> ui.chip(name, id == chosenLook, tick = false) { pickLook(id) } }))
+        inner.addView(chooser)
+        if (chosenLook == "custom") inner.addView(accentRow())
+        val holidaysOn = prefs.getBoolean("holidays", true)
+        inner.addView(ui.line(), ui.lp(height = 1))
+        inner.addView(switchRow(R.drawable.ic_k_sticker, "Holiday themes by date",
+            if (holidaysOn) Holidays.status(LocalDate.now(zone)) else "Off. Pick a holiday below to keep it on.", holidaysOn) { on ->
             prefs.edit().putBoolean("holidays", on).apply()
             render()
-        }
-        looks += holidayRow()
-        col.addView(settingsCard(looks), ui.lp(top = 10))
+        })
+        val today = LocalDate.now(zone)
+        val holidays = ui.vertical(8).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(14)) }
+        holidays.addView(chipGroup(Holidays.Holiday.values().map { h -> ui.chip(h.label, h.id == chosenLook) { pickLook(h.id) } }))
+        holidays.addView(ui.text("Tap one to keep it on all year. " + Holidays.Holiday.values().joinToString(", ") { h ->
+            h.label + " " + Holidays.dates(h, today) }.let { d -> "Dates: $d." }, 12f, ui.color(R.color.muted)))
+        inner.addView(holidays)
+        col.addView(look)
 
-        col.addView(ui.label("App"), ui.lp(top = 20))
-        val appRows = mutableListOf<View>()
-        appRows += switchRow(R.drawable.ic_ui_tap, "Vibration", "When a tag is found and on the result", prefs.getBoolean("haptics", true)) { on ->
-            prefs.edit().putBoolean("haptics", on).apply()
-        }
-        appRows += settingRow(R.drawable.ic_ui_plus, "First-tag walkthrough", "Show it again") { startWalk() }
-        appRows += settingRow(R.drawable.ic_ui_bell, "Notifications", if (notes.isEmpty()) "None" else "Clear ${notes.size}") {
-            notes = emptyList()
-            prefs.edit().remove("notes").apply()
-            notice = "Notifications cleared."
-            noticeBad = false
-            render()
-        }
-        col.addView(settingsCard(appRows), ui.lp(top = 10))
+        col.addView(ui.section("Feel"), ui.lp(top = 12))
+        col.addView(ui.card(listOf(switchRow(R.drawable.ic_k_vib, "Vibration", "When a tag is found and on the result",
+            prefs.getBoolean("haptics", true)) { on -> prefs.edit().putBoolean("haptics", on).apply() })))
 
-        col.addView(ui.label(if (hosted) "Account" else "Server"), ui.lp(top = 20))
-        col.addView(settingsCard(listOf(
-            settingRow(R.drawable.ic_ui_server, if (hosted) "Hosted account" else "Your server", vault.url?.removePrefix("https://") ?: "Not paired") {
-                go(Screen.SERVER)
+        col.addView(ui.section(if (hosted) "Account" else "Server"), ui.lp(top = 12))
+        col.addView(ui.card(listOf(
+            ui.row(if (hosted) R.drawable.ic_k_cloud else R.drawable.ic_k_server, if (hosted) "Hosted account" else "Your server", address().ifEmpty { "Not paired" },
+                titleMono = false) { go(Screen.SERVER) },
+            ui.row(R.drawable.ic_k_x, if (hosted) "Forget this account" else "Forget this server", "Pair again with a new code") { confirmForget() },
+        )))
+
+        col.addView(ui.section("Help"), ui.lp(top = 12))
+        val ext = { ui.icon(R.drawable.ic_k_ext, 16, ui.color(R.color.muted)) }
+        col.addView(ui.card(listOf(
+            ui.row(R.drawable.ic_k_walk, "First-tag walkthrough", "Five quick steps, start to first tap") { startWalk() },
+            ui.row(R.drawable.ic_k_help, "Help and docs", "docs.knura.io", end = ext()) { open("https://docs.knura.io") },
+            ui.row(R.drawable.ic_k_code, "Source code", "Open source, Apache-2.0", end = ext()) { open("https://github.com/knura-dev/knura") },
+            ui.row(R.drawable.ic_k_gear, "Android settings", "Permissions and notifications", end = ext()) {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
             },
-            settingRow(R.drawable.ic_ui_link_off, if (hosted) "Forget this account" else "Forget this server", "Pair again with a new code") { confirmForget() },
-        )), ui.lp(top = 10))
-
-        col.addView(ui.label("About"), ui.lp(top = 20))
+        )))
         val version = try {
             packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
         } catch (e: Exception) {
             "?"
         }
-        col.addView(settingsCard(listOf(
-            settingRow(R.drawable.ic_ui_link, "Help and docs", "docs.knura.io") { open("https://docs.knura.io") },
-            settingRow(R.drawable.ic_ui_grid, "Source code", "Open source, Apache-2.0") { open("https://github.com/knura-dev/knura") },
-            settingRow(R.drawable.ic_ui_shield, "Android settings", "Permissions, storage, notifications") {
-                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-            },
-        )), ui.lp(top = 10))
-        col.addView(ui.text("Knura $version", 12.5f, ui.color(R.color.muted)).apply { gravity = Gravity.CENTER }, ui.lp(top = 18))
+        col.addView(ui.text("Knura app $version", 12f, ui.color(R.color.muted)).apply { gravity = Gravity.CENTER }, ui.lp(top = 20))
     }
 
     private fun open(url: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
 
-    private fun settingsCard(rows: List<View>): View {
-        val card = ui.vertical().apply {
-            background = ui.glass(22f)
-            setPadding(ui.dp(14), ui.dp(2), ui.dp(14), ui.dp(2))
-        }
-        rows.forEachIndexed { i, row ->
-            card.addView(row, ui.lp())
-            if (i < rows.size - 1) card.addView(View(this).apply { setBackgroundColor(ui.color(R.color.line)) }, ui.lp(height = 1))
-        }
-        return card
-    }
-
-    private fun settingRow(icon: Int, title: String, value: String, onClick: () -> Unit): View {
-        val row = ui.horizontal(12).apply {
-            minimumHeight = ui.dp(60)
-            setPadding(0, ui.dp(8), 0, ui.dp(8))
-        }
-        ui.pressable(row, ColorDrawable(Color.TRANSPARENT), onClick)
-        row.addView(ui.iconBox(icon, 36, 18, ui.color(R.color.accent_stroke), ui.color(R.color.icon_bg), 12f), LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)))
-        val w = ui.vertical(2)
-        w.addView(ui.text(title, 14.5f, ui.color(R.color.fg), 600))
-        w.addView(ui.singleLine(ui.text(value, 12.5f, ui.color(R.color.muted)), middle = true))
-        row.addView(w, LinearLayout.LayoutParams(0, WRAP, 1f))
-        row.addView(ui.icon(R.drawable.ic_ui_chevron, 16, ui.color(R.color.line_strong)))
-        return row
+    /** Chips that wrap onto more lines. */
+    private fun chipGroup(chips: List<View>): ChipGroup = ChipGroup(this).apply {
+        chipSpacingHorizontal = ui.dp(8)
+        chipSpacingVertical = ui.dp(4)
+        for (c in chips) addView(c)
     }
 
     private fun switchRow(icon: Int, title: String, hint: String, on: Boolean, changed: (Boolean) -> Unit): View {
-        val row = ui.horizontal(12).apply {
-            minimumHeight = ui.dp(60)
-            setPadding(0, ui.dp(8), 0, ui.dp(8))
+        val sw = ui.switch(on, title, changed)
+        return ui.row(icon, title, hint, end = sw, wrapSub = true).apply {
+            background = ui.ripple()
+            setOnClickListener { sw.toggle() }
         }
-        row.addView(ui.iconBox(icon, 36, 18, ui.color(R.color.accent_stroke), ui.color(R.color.icon_bg), 12f), LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)))
-        val w = ui.vertical(2)
-        w.addView(ui.text(title, 14.5f, ui.color(R.color.fg), 600))
-        w.addView(ui.text(hint, 12.5f, ui.color(R.color.muted)))
-        row.addView(w, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val switch = Switch(this).apply {
-            isChecked = on
-            contentDescription = title
-            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Color.WHITE, ui.color(R.color.muted)))
-            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(ui.color(R.color.accent_stroke), ui.color(R.color.line_strong)))
-            setOnCheckedChangeListener { _, value -> changed(value) }
-        }
-        row.addView(switch)
-        row.setOnClickListener { switch.toggle() }
-        return row
-    }
-
-    /** A row of chips that wrap onto more lines, for the theme and holiday pickers. */
-    private fun chipRows(title: String, items: List<Triple<String, String, Boolean>>, perRow: Int, pick: (String) -> Unit): View {
-        val box = ui.vertical(8).apply { setPadding(0, ui.dp(12), 0, ui.dp(12)) }
-        box.addView(ui.text(title, 14.5f, ui.color(R.color.fg), 600))
-        for (chunk in items.chunked(perRow)) {
-            val chips = ui.horizontal(8)
-            for ((key, word, on) in chunk) {
-                val chip = ui.text(word, 13f, if (on) ui.color(R.color.bg) else ui.color(R.color.soft), if (on) 600 else 500).apply {
-                    gravity = Gravity.CENTER
-                    maxLines = 1
-                    setPadding(ui.dp(4), ui.dp(10), ui.dp(4), ui.dp(10))
-                    if (on) stateDescription = "Selected"
-                }
-                ui.pressable(chip, if (on) ui.rounded(ui.color(R.color.fg), 999f) else ui.rounded(ui.color(R.color.icon_bg), 999f)) { pick(key) }
-                chips.addView(chip, LinearLayout.LayoutParams(0, WRAP, 1f))
-            }
-            repeat(perRow - chunk.size) { chips.addView(ui.space(weight = 1f), LinearLayout.LayoutParams(0, 1, 1f)) }
-            box.addView(chips)
-        }
-        return box
-    }
-
-    /** Default, Midnight, Mono or Your color. */
-    private fun lookRow(): View {
-        val chosen = prefs.getString("look", "default")
-        return chipRows("Theme", Themes.LOOKS.map { (id, name) -> Triple(id, name, id == chosen) }, 2) { pickLook(it) }
     }
 
     /** The six accents for Your color, as round swatches. */
     private fun accentRow(): View {
         val chosen = prefs.getString("accent", "orange")
-        val row = ui.horizontal(10).apply { setPadding(0, ui.dp(4), 0, ui.dp(14)) }
+        val row = ui.horizontal(10).apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(14)) }
         for (a in Themes.ACCENTS) {
             val on = a.id == chosen
             val dot = View(this).apply {
                 contentDescription = a.label
                 if (on) stateDescription = "Selected"
+                background = ui.oval(if (ui.night || Themes.alwaysDark) a.dark else a.light).apply {
+                    setStroke(ui.dp(2), if (on) ui.color(R.color.fg) else Color.TRANSPARENT)
+                }
+                foreground = ui.ripple(16f)
+                isClickable = true
+                setOnClickListener {
+                    prefs.edit().putString("accent", a.id).apply()
+                    render()
+                }
             }
-            ui.pressable(dot, ui.oval(if (ui.night || Themes.alwaysDark) a.dark else a.light,
-                null).apply { if (on) setStroke(ui.dp(3), ui.color(R.color.fg)) }) {
-                prefs.edit().putString("accent", a.id).apply()
-                render()
-            }
-            row.addView(dot, LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)))
+            row.addView(dot, LinearLayout.LayoutParams(ui.dp(32), ui.dp(32)))
         }
         return row
-    }
-
-    /** The holidays, to keep one on all year. */
-    private fun holidayRow(): View {
-        val chosen = prefs.getString("look", "default")
-        val today = LocalDate.now(zone)
-        return chipRows("Holidays", Holidays.Holiday.values().map { Triple(it.id, it.label, it.id == chosen) }, 2) { pickLook(it) }.also {
-            (it as LinearLayout).addView(ui.text("Tap one to keep it on all year. " + Holidays.Holiday.values().joinToString(", ") {
-                h -> h.label + " " + Holidays.dates(h, today) }.let { d -> "Dates: $d." }, 12f, ui.color(R.color.muted)))
-        }
     }
 
     private fun pickLook(id: String) {
@@ -1641,34 +1565,6 @@ class MainActivity : Activity() {
         // Tapping the holiday you already picked goes back to Default.
         prefs.edit().putString("look", if (id == now && Holidays.Holiday.byId(id) != null) "default" else id).apply()
         render()
-    }
-
-    /** System, light or dark, for this app only (Android 12 and newer). */
-    private fun themeRow(): View {
-        val box = ui.vertical(10).apply { setPadding(0, ui.dp(12), 0, ui.dp(12)) }
-        val head = ui.horizontal(12)
-        head.addView(ui.iconBox(R.drawable.ic_ui_theme, 36, 18, ui.color(R.color.accent_stroke), ui.color(R.color.icon_bg), 12f),
-            LinearLayout.LayoutParams(ui.dp(36), ui.dp(36)))
-        head.addView(ui.text("Light or dark", 14.5f, ui.color(R.color.fg), 600), LinearLayout.LayoutParams(0, WRAP, 1f))
-        box.addView(head)
-        if (Themes.alwaysDark) {
-            box.addView(ui.text("Midnight is always dark.", 12.5f, ui.color(R.color.muted)))
-            return box
-        }
-        val chosen = prefs.getString("theme", "system")
-        val chips = ui.horizontal(8)
-        for ((key, word) in listOf("system" to "System", "light" to "Light", "dark" to "Dark")) {
-            val on = key == chosen
-            val chip = ui.text(word, 13.5f, if (on) ui.color(R.color.bg) else ui.color(R.color.soft), if (on) 600 else 500).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, ui.dp(10), 0, ui.dp(10))
-                if (on) stateDescription = "Selected"
-            }
-            ui.pressable(chip, if (on) ui.rounded(ui.color(R.color.fg), 999f) else ui.rounded(ui.color(R.color.icon_bg), 999f)) { chooseTheme(key) }
-            chips.addView(chip, LinearLayout.LayoutParams(0, WRAP, 1f))
-        }
-        box.addView(chips)
-        return box
     }
 
     private fun chooseTheme(key: String) {
@@ -1685,77 +1581,8 @@ class MainActivity : Activity() {
 
     // ---------------------------------------------------------------- small parts
 
-    private fun pageTitle(text: String): TextView = ui.text(text, 28f, ui.color(R.color.fg), 800).apply { letterSpacing = -0.025f }
-
-    private fun sectionTitle(text: String): TextView = ui.text(text, 17f, ui.color(R.color.fg), 600).apply { letterSpacing = -0.01f }
-
-    private fun sectionHead(title: String, link: String, onClick: () -> Unit): View = ui.horizontal().apply {
-        addView(sectionTitle(title), LinearLayout.LayoutParams(0, WRAP, 1f))
-        addView(ui.text(link, 13.5f, ui.color(R.color.accent_text), 500).apply {
-            setPadding(ui.dp(8), ui.dp(10), 0, ui.dp(10))
-            setOnClickListener { onClick() }
-        })
-    }
-
-    private fun kicker(text: String): TextView = ui.text(text.uppercase(), 12.5f, ON_DARK_ACCENT, 600).apply { letterSpacing = 0.14f }
-
-    private fun darkPill(): LinearLayout = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        background = ui.rounded(DARK_PILL, 999f)
-    }
-
-    private fun darkGlass(): GradientDrawable = ui.rounded(Color.argb(15, 255, 255, 255), 22f, Color.argb(26, 255, 255, 255))
-
-    private fun stepNumber(n: Int): View = ui.text(n.toString(), 13f, ON_DARK_ACCENT, 600).apply {
-        gravity = Gravity.CENTER
-        background = ui.oval(Color.argb(41, 242, 140, 58))
-        layoutParams = LinearLayout.LayoutParams(ui.dp(28), ui.dp(28))
-    }
-
-    private fun stepIcon(state: Step, onDark: Boolean, small: Boolean = false): View {
-        val size = if (small) 22 else 26
-        val ok = if (onDark) Color.parseColor("#4ADE9B") else ui.color(R.color.ok)
-        val accent = if (onDark) ON_DARK_ACCENT else ui.color(R.color.accent_text)
-        return when (state) {
-            Step.DONE -> ui.iconBox(R.drawable.ic_ui_check, size, if (small) 13 else 15, ok, Color.argb(41, Color.red(ok), Color.green(ok), Color.blue(ok)))
-            Step.ACTIVE -> FrameLayout(this).apply {
-                background = ui.oval(Color.TRANSPARENT, accent).apply { setStroke(ui.dp(2), accent) }
-                addView(View(this@MainActivity).apply { background = ui.oval(accent) },
-                    FrameLayout.LayoutParams(ui.dp(if (small) 7 else 8), ui.dp(if (small) 7 else 8), Gravity.CENTER))
-            }
-            Step.PENDING -> View(this).apply {
-                background = ui.oval(Color.TRANSPARENT).apply { setStroke(ui.dp(2), Color.argb(56, 255, 255, 255)) }
-            }
-        }.also { it.layoutParams = LinearLayout.LayoutParams(ui.dp(size), ui.dp(size)) }
-    }
-
-    private fun noticeLine(col: LinearLayout, onDark: Boolean) {
-        val text = notice ?: if (nfc == null) "This phone has no NFC, so it can't talk to tags." else null
-        if (text.isNullOrEmpty()) return
-        val bad = noticeBad || nfc == null
-        val color = if (onDark) (if (bad) ON_DARK_BAD else ON_DARK_SOFT) else ui.color(if (bad) R.color.bad_text else R.color.soft)
-        col.addView(ui.text(text, 13.5f, color).apply {
-            gravity = if (onDark) Gravity.CENTER else Gravity.START
-            background = if (onDark) null else ui.rounded(ui.color(if (bad) R.color.bad_tint else R.color.icon_bg), 14f)
-            if (!onDark) setPadding(ui.dp(14), ui.dp(10), ui.dp(14), ui.dp(10))
-            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
-        }, ui.lp(top = 12))
-    }
-
-    private fun tinted(res: Int, color: Int) = getDrawable(res)?.mutate()?.apply {
-        setTint(color)
-        setBounds(0, 0, ui.dp(20), ui.dp(20))
-    }
-
-    private fun statusWord(status: String) = when (status) {
-        "ok" -> "Verified"
-        "replay" -> "Replayed"
-        "rejected" -> "Rejected"
-        "malformed" -> "Malformed"
-        else -> status.replaceFirstChar { it.uppercase() }
-    }
-
+    /** The icon picked for the tag on the server's dashboard, or the plain tag icon. */
+    private fun tagIcon(uid: String?): Int = TagIcons.of(uid?.let { u -> snapshot?.tags?.firstOrNull { it.uid == u }?.icon })
     // ---------------------------------------------------------------- tag names (shared with the server)
 
     private fun tagNames(): JSONObject = json(prefs.getString("tagNames", "{}"))
@@ -1812,19 +1639,18 @@ class MainActivity : Activity() {
         }
     }
 
-    /** A tag's name from this phone, or its UID shortened. */
-    private fun tagTitle(uid: String): String = tagName(uid) ?: Words.shortUid(uid)
+    /** A tag's name, or "Tag" and the end of its UID, as the dashboards name an unnamed tag. */
+    private fun tagTitle(uid: String): String = Words.tagTitle(uid, tagName(uid))
 
     private fun sortedTags(s: Snapshot): List<Snapshot.TagInfo> =
         s.tags.sortedByDescending { s.lastTap(it.uid)?.time ?: Instant.EPOCH }
 
     private fun renameTag(uid: String) {
-        val input = textInput(tagName(uid) ?: "", "Front door")
         val shared = snapshot?.tags?.firstOrNull { it.uid == uid }?.shared == true
-        AlertDialog.Builder(this)
-            .setTitle("Name this tag")
-            .setMessage("$uid\n\n" + if (shared) "The name shows on the dashboard too." else "The name stays on this phone.")
-            .setView(padded(input))
+        val (field, input) = textInput(tagName(uid) ?: "", "Name", if (shared) "The dashboard shows the same name." else "The name stays on this phone.")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (tagName(uid) == null) "Name this tag" else "Rename tag")
+            .setView(field)
             .setPositiveButton("Save") { _, _ ->
                 val name = input.text.toString()
                 worker.execute {
@@ -1842,10 +1668,10 @@ class MainActivity : Activity() {
     }
 
     private fun editName() {
-        val input = textInput(prefs.getString("name", "") ?: "", "Your name")
-        AlertDialog.Builder(this)
+        val (field, input) = textInput(prefs.getString("name", "") ?: "", "Your name", "Shown on your avatar in the app bar.")
+        MaterialAlertDialogBuilder(this)
             .setTitle("What should Knura call you?")
-            .setView(padded(input))
+            .setView(field)
             .setPositiveButton("Save") { _, _ ->
                 val name = input.text.toString().trim().take(30)
                 prefs.edit().apply { if (name.isEmpty()) remove("name") else putString("name", name) }.apply()
@@ -1855,17 +1681,27 @@ class MainActivity : Activity() {
             .show()
     }
 
-    private fun textInput(value: String, hint: String) = EditText(this).apply {
-        setText(value)
-        this.hint = hint
-        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-        isSingleLine = true
-        setSelection(text.length)
-    }
-
-    private fun padded(view: View) = FrameLayout(this).apply {
-        setPadding(ui.dp(20), ui.dp(8), ui.dp(20), 0)
-        addView(view)
+    /** An outlined Material text field for a dialog, padded to the dialog's edges, and its input. */
+    private fun textInput(value: String, label: String, help: String? = null, mono: Boolean = false,
+                          type: Int = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES): Pair<View, EditText> {
+        val layout = TextInputLayout(this).apply {
+            hint = label
+            if (help != null) helperText = help
+            boxStrokeColor = ui.color(R.color.accent)
+            setBoxCornerRadii(ui.dp(8).toFloat(), ui.dp(8).toFloat(), ui.dp(8).toFloat(), ui.dp(8).toFloat())
+        }
+        val input = TextInputEditText(layout.context).apply {
+            setText(value)
+            inputType = type
+            isSingleLine = true
+            typeface = ui.font(400, mono)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+            setSelection(text?.length ?: 0)
+        }
+        layout.addView(input)
+        val box = FrameLayout(this).apply { setPadding(ui.dp(24), ui.dp(12), ui.dp(24), 0) }
+        box.addView(layout)
+        return box to input
     }
 
     private fun copyDetails() {
@@ -1884,8 +1720,8 @@ class MainActivity : Activity() {
         render()
     }
 
-    private fun showResult(label: String, result: TagResults.Result, logText: String, again: String?) {
-        shown = Shown(label, result, logText, again)
+    private fun showResult(label: String, result: TagResults.Result, logText: String, again: String?, neutral: Boolean = false) {
+        shown = Shown(label, result, logText, again, neutral)
         resultFelt = false
         logOpen = false
         details = buildString {
@@ -1971,9 +1807,9 @@ class MainActivity : Activity() {
     }
 
     private fun confirmForget() {
-        AlertDialog.Builder(this)
-            .setTitle(if (hosted) "Forget this account?" else "Forget this knurd?")
-            .setMessage("The phone deletes its token. To use it again, pair with a new code from knurctl admin pair-phone or your account page.")
+        MaterialAlertDialogBuilder(this)
+            .setTitle(if (hosted) "Forget this account?" else "Forget this server?")
+            .setMessage("This phone forgets the address and its token. Your tags and $where aren't changed. To use them again, pair with a new code.")
             .setPositiveButton("Forget") { _, _ -> forgetServer() }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -2121,7 +1957,7 @@ class MainActivity : Activity() {
     private fun confirmRemove(name: String, isThisPhone: Boolean) {
         val warning = if (isThisPhone) "This phone's own token: the app won't reach the server again until you pair it again."
         else "Whatever uses it (a phone or a knurctl creds file) stops working right away."
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Remove token \"$name\"?")
             .setMessage(warning)
             .setPositiveButton("Remove") { _, _ -> withSession { knurd -> remove(knurd, name, isThisPhone) } }
@@ -2205,10 +2041,8 @@ class MainActivity : Activity() {
             holdHint = getString(R.string.hold_hint)
             holdHintBad = false
             holdFound = false
-            holdSteps[0] = Step.DONE
-            holdSteps[1] = Step.ACTIVE
-            holdSteps[2] = Step.PENDING
             notice = null
+            if (screen != Screen.HOLD) holdUnder = if (screen == Screen.RESULT) Screen.HOME else screen
             screen = Screen.HOLD
             render()
             // NFC may have been turned on since the app came to the front.
@@ -2219,15 +2053,12 @@ class MainActivity : Activity() {
     private fun hint(text: String, bad: Boolean) {
         holdHint = text
         holdHintBad = bad
-        holdHintView?.apply {
-            this.text = text
-            setTextColor(if (bad) ON_DARK_BAD else ON_DARK_SOFT)
-        }
+        updateHold()
     }
 
     /** Gets the code from a claim card, by its QR code or typed in, then runs [then] with it. */
     private fun askForClaim(then: (ClaimCodes.Claim) -> Unit) {
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.claim_title)
             .setMessage(R.string.claim_how)
             .setPositiveButton(R.string.claim_scan) { _, _ -> scanClaim(then) }
@@ -2244,17 +2075,11 @@ class MainActivity : Activity() {
     }
 
     private fun typeClaim(then: (ClaimCodes.Claim) -> Unit) {
-        val input = EditText(this).apply {
-            hint = getString(R.string.claim_code_hint)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or
-                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            typeface = ui.font(400, mono = true)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            isSingleLine = true
-        }
-        AlertDialog.Builder(this)
+        val (field, input) = textInput("", "Claim code", getString(R.string.claim_code_hint), mono = true,
+            type = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
+        MaterialAlertDialogBuilder(this)
             .setTitle(R.string.claim_title)
-            .setView(padded(input))
+            .setView(field)
             .setPositiveButton(R.string.claim_continue) { _, _ -> readClaim(input.text.toString(), then) }
             .setNegativeButton(R.string.cancel, null)
             .show()
@@ -2331,13 +2156,9 @@ class MainActivity : Activity() {
             return
         }
         ui {
-            holdTitle = "Keep holding it"
-            holdTitleView?.text = holdTitle
-            hint(getString(R.string.hold_hint), bad = false)
+            holdTitle = getString(R.string.hold_found)
             holdFound = true
-            holdSteps[1] = Step.DONE
-            holdSteps[2] = Step.ACTIVE
-            holdStepsView?.let { fillHoldSteps(it, a) }
+            hint(a.doing.replaceFirstChar { it.uppercase() } + "…", bad = false)
             feel(HapticFeedbackConstants.CLOCK_TICK)
         }
         val lines = StringBuilder()
@@ -2389,7 +2210,8 @@ class MainActivity : Activity() {
                                 packClaimed++
                                 showResult(packLabel(), result, lines.toString(), getString(R.string.claim_next))
                             } else {
-                                showResult(a.label, result, lines.toString(), a.again)
+                                showResult(a.label, result, lines.toString(), a.again,
+                                    neutral = a == Action.INFO || a == Action.RESET)
                             }
                             // The tag's tap or new keys show up in the tabs without another unlock.
                             session?.let { load(it) }
@@ -2482,7 +2304,7 @@ class MainActivity : Activity() {
             showHome("This phone isn't paired with the server this tag belongs to.", bad = true)
             return
         }
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Send this tap?")
             .setMessage("Only send it if you just tapped one of your tags and the browser opened. "
                 + "If a web page or a message sent you here, cancel: someone may be trying to use your tag.")
@@ -2572,12 +2394,7 @@ class MainActivity : Activity() {
     private companion object {
         val TABS = setOf(Screen.HOME, Screen.TAGS, Screen.TAPS, Screen.SERVER)
 
-        // The welcome, pairing and scan screens are dark in both themes.
-        val ON_DARK = Color.parseColor("#E8EDF3")
-        val ON_DARK_SOFT = Color.parseColor("#B7C0CB")
-        val ON_DARK_MUTED = Color.parseColor("#8B97A6")
-        val ON_DARK_ACCENT = Color.parseColor("#FFB86B")
-        val ON_DARK_BAD = Color.parseColor("#F87171")
-        val DARK_PILL = Color.argb(140, 10, 13, 18)
+        /** A tap's time on its detail sheet, like "Dec 3, 9:41 PM". */
+        val WHEN: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.US)
     }
 }

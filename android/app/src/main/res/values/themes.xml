@@ -1,15 +1,47 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Material 3 with Knura's colors and fonts. The screens set most colors in code (see Ui and
+     Themes), so the looks in Settings reach them; this theme covers dialogs, sheets and fields. -->
 <resources>
-    <style name="Theme.Knura" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/bg</item>
+    <style name="Theme.Knura" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/accent</item>
+        <item name="colorOnPrimary">@color/on_accent</item>
+        <item name="colorPrimaryContainer">@color/s3</item>
+        <item name="colorOnPrimaryContainer">@color/fg</item>
+        <item name="colorSecondary">@color/soft</item>
+        <item name="colorSecondaryContainer">@color/s3</item>
+        <item name="colorOnSecondaryContainer">@color/fg</item>
+        <item name="colorError">@color/bad</item>
         <item name="android:colorBackground">@color/bg</item>
-        <item name="android:colorAccent">@color/accent_stroke</item>
-        <item name="android:colorControlActivated">@color/accent_stroke</item>
+        <item name="colorSurface">@color/bg</item>
+        <item name="colorOnSurface">@color/fg</item>
+        <item name="colorOnSurfaceVariant">@color/soft</item>
+        <item name="colorSurfaceContainerLowest">@color/bg</item>
+        <item name="colorSurfaceContainerLow">@color/card</item>
+        <item name="colorSurfaceContainer">@color/card</item>
+        <item name="colorSurfaceContainerHigh">@color/card</item>
+        <item name="colorSurfaceContainerHighest">@color/s3</item>
+        <item name="colorOutline">@color/line_strong</item>
+        <item name="colorOutlineVariant">@color/line</item>
         <item name="android:textColorPrimary">@color/fg</item>
         <item name="android:textColorSecondary">@color/muted</item>
-        <item name="android:statusBarColor">@color/bg</item>
-        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:fontFamily">@font/inter_400</item>
+        <item name="fontFamily">@font/inter_400</item>
+        <item name="textAppearanceHeadlineSmall">@style/TextAppearance.Knura.Title</item>
+        <item name="textAppearanceTitleLarge">@style/TextAppearance.Knura.Title</item>
+        <item name="textAppearanceTitleMedium">@style/TextAppearance.Knura.TitleSmall</item>
+        <item name="textAppearanceTitleSmall">@style/TextAppearance.Knura.Label</item>
+        <item name="textAppearanceBodyLarge">@style/TextAppearance.Knura.BodyLarge</item>
+        <item name="textAppearanceBodyMedium">@style/TextAppearance.Knura.Body</item>
+        <item name="textAppearanceBodySmall">@style/TextAppearance.Knura.Small</item>
+        <item name="textAppearanceLabelLarge">@style/TextAppearance.Knura.Button</item>
+        <item name="textAppearanceLabelMedium">@style/TextAppearance.Knura.Label</item>
+        <item name="textAppearanceLabelSmall">@style/TextAppearance.Knura.Label</item>
+        <item name="materialAlertDialogTheme">@style/ThemeOverlay.Knura.Dialog</item>
+        <item name="bottomSheetDialogTheme">@style/ThemeOverlay.Knura.Sheet</item>
     </style>
 </resources>
