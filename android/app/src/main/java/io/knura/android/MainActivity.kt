@@ -340,7 +340,7 @@ class MainActivity : Activity() {
                 ui.color(R.color.fg)) { back() })
         }
         val words = ui.singleLine(ui.text(title, titleSp, titleColor, if (titleSp >= 17f) 600 else 500)).apply {
-            accessibilityHeading = true
+            isAccessibilityHeading = true
         }
         row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f).apply { marginStart = ui.dp(4) })
         for (a in actions) row.addView(a)
@@ -519,7 +519,7 @@ class MainActivity : Activity() {
         col.addView(top, ui.lp(height = ui.dp(48)))
         col.addView(LogoMark(this, ui.color(R.color.accent), ui.color(R.color.fg)),
             ui.lp(ui.dp(120), ui.dp(120), top = 24, bottom = 8, gravity = Gravity.CENTER_HORIZONTAL))
-        col.addView(ui.text("Pair this phone", 26f, ui.color(R.color.fg), 600).apply { accessibilityHeading = true }, ui.lp(top = 16))
+        col.addView(ui.text("Pair this phone", 26f, ui.color(R.color.fg), 600).apply { isAccessibilityHeading = true }, ui.lp(top = 16))
         col.addView(ui.text("With your own Knura server, or a hosted account. Your keys stay there. The phone only passes messages to the tag.",
             15f, ui.color(R.color.soft)), ui.lp(top = 10))
 
@@ -1064,7 +1064,7 @@ class MainActivity : Activity() {
     private fun holdContent(): View {
         val a = running ?: action
         val col = ui.vertical().apply { setPadding(ui.dp(24), ui.dp(4), ui.dp(24), ui.dp(20) + bottomInset) }
-        col.addView(ui.text(a.label, 20f, ui.color(R.color.fg), 600).apply { accessibilityHeading = true })
+        col.addView(ui.text(a.label, 20f, ui.color(R.color.fg), 600).apply { isAccessibilityHeading = true })
         col.addView(ui.text(when (a) {
             Action.PROVISION -> "Use a blank NTAG 424 DNA tag."
             Action.CLAIM -> "Hold the tag that came with this card."
@@ -1202,7 +1202,7 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(ui.dp(72), ui.dp(72)))
             hero.addView(ui.text(tagTitle(uid), 22f, ui.color(R.color.fg), 600).apply {
                 gravity = Gravity.CENTER
-                accessibilityHeading = true
+                isAccessibilityHeading = true
             }, ui.lp(WRAP, WRAP, top = 12))
             hero.addView(ui.text(uid, 12f, ui.color(R.color.muted), mono = true).apply { setTextIsSelectable(true) }, ui.lp(WRAP, WRAP, top = 2))
             val pills = ui.horizontal(8)
