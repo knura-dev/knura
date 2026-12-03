@@ -12,8 +12,8 @@ android {
         // Android 11: BiometricPrompt with a screen-lock fallback, and Keystore keys that need it.
         minSdk = 30
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.11.0"
+        versionCode = 25
+        versionName = "0.12.0"
     }
 
     buildFeatures {
@@ -55,6 +55,8 @@ android {
 }
 
 dependencies {
+    // Material components: the app bar, navigation bar, cards, buttons, chips, switches, sheets and dialogs.
+    implementation("com.google.android.material:material:1.12.0")
     // Google's QR scanner: scans the pairing code without the app needing camera permission.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation("junit:junit:4.13.2")

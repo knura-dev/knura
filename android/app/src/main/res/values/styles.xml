@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One type scale for the app: 12, 13, 14, 15, 17, 20, 22, 26 and 32 sp, Inter 400/500/600. -->
+<resources>
+    <style name="TextAppearance.Knura.Title" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="android:fontFamily">@font/inter_600</item>
+        <item name="fontFamily">@font/inter_600</item>
+        <item name="android:textSize">20sp</item>
+        <item name="android:letterSpacing">-0.01</item>
+    </style>
+    <style name="TextAppearance.Knura.TitleSmall" parent="TextAppearance.Material3.TitleMedium">
+        <item name="android:fontFamily">@font/inter_500</item>
+        <item name="fontFamily">@font/inter_500</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="TextAppearance.Knura.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="android:fontFamily">@font/inter_400</item>
+        <item name="fontFamily">@font/inter_400</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="TextAppearance.Knura.Body" parent="TextAppearance.Material3.BodyMedium">
+        <item name="android:fontFamily">@font/inter_400</item>
+        <item name="fontFamily">@font/inter_400</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="TextAppearance.Knura.Small" parent="TextAppearance.Material3.BodySmall">
+        <item name="android:fontFamily">@font/inter_400</item>
+        <item name="fontFamily">@font/inter_400</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="TextAppearance.Knura.Button" parent="TextAppearance.Material3.LabelLarge">
+        <item name="android:fontFamily">@font/inter_600</item>
+        <item name="fontFamily">@font/inter_600</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+    <style name="TextAppearance.Knura.Label" parent="TextAppearance.Material3.LabelMedium">
+        <item name="android:fontFamily">@font/inter_500</item>
+        <item name="fontFamily">@font/inter_500</item>
+        <item name="android:textSize">12sp</item>
+        <item name="android:letterSpacing">0</item>
+    </style>
+
+    <style name="ThemeOverlay.Knura.Dialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurfaceContainerHigh">@color/card</item>
+        <item name="colorPrimary">@color/accent_text</item>
+        <item name="shapeAppearanceCornerExtraLarge">@style/Shape.Knura.Dialog</item>
+    </style>
+    <style name="Shape.Knura.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">24dp</item>
+    </style>
+    <style name="ThemeOverlay.Knura.Sheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
+        <item name="colorSurfaceContainerLow">@color/card</item>
+        <item name="android:navigationBarColor">@color/card</item>
+    </style>
+</resources>

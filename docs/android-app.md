@@ -97,12 +97,14 @@ out, run `pair-phone` again with the same name. If the phone is lost:
 
 ## 4. Use it
 
-The home screen greets you, shows your server with today's taps and a 7-day chart, and has a
-tile for each action. Tap a tile, unlock, and hold the tag flat against the back of the phone
-until the result screen comes up. That takes a few seconds. The orange button in the bottom menu
-starts **Check a tap** from any tab. The result screen shows the tag's UID and what changed;
-**What knurd did** has knurd's full log and **Copy details** copies it all. If nothing happens,
-slide the tag around the back slowly: phones read tags at one spot only.
+Home shows whether your server is online, today's and this week's taps with a 7-day chart, any
+stopped tap from the last week, your recent taps and the tag tools. Choose a tool, unlock, and hold
+the tag flat against the back of the phone while the sheet that slides up says to. That takes a
+few seconds; near the camera usually works best. The orange **Check a tap** button sits above the
+navigation bar on every tab. The result page shows what changed; **What knurd did** has knurd's
+full log and **Copy details** copies it all. After setting up or claiming a tag, **Name this tag**
+gives it a name straight away. If nothing happens, slide the tag around the back slowly: phones
+read tags at one spot only.
 
 | Action | What it does |
 | --- | --- |
@@ -112,29 +114,35 @@ slide the tag around the back slowly: phones read tags at one spot only.
 | Reset tag | All keys back to zero, no link. Turn the switch off for a tag that still has factory keys. |
 | Claim a tag | For a ready-to-use tag that came with a claim card. Scan the card's QR code or type its code, then hold the tag: knurd swaps the card's keys for your own and the card stops working (like `--from claim:CODE`). With a pack card (one card for several tags), **Claim next tag** claims the next tag without scanning the card again. |
 
-The bottom menu has four tabs. They read what `knurctl admin` shows on the computer, after one
+The navigation bar has four tabs. They read what `knurctl admin` shows on the computer, after one
 unlock that lasts while the app stays open:
 
-- **Home**: your server card (tap it to refresh), the actions, and your tags with their last tap.
-- **Tags**: every tag knurd has accepted, with its last counter and last tap. Tap a tag to give
-  it a name. Names are shared with the dashboard, your own knurd's or a hosted account's:
-  rename a tag in either place and the other shows it the
-  next time it refreshes. If a tag is renamed in both places, the newest change wins. A rename
-  made while the phone is offline is sent on the next refresh, and only sticks if nobody renamed
-  the tag on the dashboard after it.
-- **Taps**: the latest 200 taps in your phone's time, grouped by day, filtered by Verified or
-  Rejected.
-- **Server**: taps today, tags, uptime, the tap link, keys, certificate and resolver, and the
-  admin tokens.
+- **Home**: your server card (tap it to refresh), a stopped tap if there was one this week, recent
+  taps and the tag tools.
+- **Tags**: every tag knurd has accepted, with the icon picked for it on the dashboard, its last
+  tap and taps this week, and a search field once you have a few. Names are shared with the
+  dashboard, your own knurd's or a hosted account's: rename a tag in either place and the other
+  shows it the next time it refreshes. If a tag is renamed in both places, the newest change
+  wins. A rename made while the phone is offline is sent on the next refresh, and only sticks if
+  nobody renamed the tag on the dashboard after it. A tag with no name shows as "Tag" and the
+  last four characters of its UID, as on the dashboards.
+- **Taps**: the latest 200 taps in your phone's time, grouped into today, yesterday, this week
+  and earlier, filtered by **Genuine** or **Stopped**. Tap one for its details.
+- **Server** (**Account** for a hosted account): online or not, uptime, the address, certificate,
+  tap link, keys, resolver and key backup (with a reminder when the backup is over 30 days old),
+  and the phones and tokens.
 
-Tap a tag on Home or Tags to open it: its taps this week, its tap counter, rejected taps, what
-its last tap ran, and its recent taps, with **Rename** and **Reset tag**. What a tag does when
-tapped is set on the server (knurgN's settings, or your hosted account's dashboard).
+The app uses the dashboards' words for a tap: **Genuine**, **Copied link** (a tap link that was
+already used) and **Not genuine**. Copied and not genuine taps are **stopped**: nothing runs.
 
-The bell on Home opens notifications: rejected or replayed taps, new tags, added or removed
-tokens, and the server going offline and coming back. The app makes them when it checks your
-server, so they appear while the app is open; alerts while it is closed need a later server
-update.
+Tap a tag on Home or Tags to open it: its taps this week, its tap number, stopped taps, taps per
+day for the last 14 days, what its last tap ran, and its recent taps, with **Rename** and **Reset
+tag**. What a tag does when tapped, and its icon, are set on the dashboard (your own knurd's or
+your hosted account's).
+
+The bell opens notifications: stopped taps, new tags, added or removed tokens, and the server
+going offline and coming back. The app makes them when it checks your server, so they appear
+while the app is open; alerts while it is closed need a later server update.
 
 With no tags yet, Home offers **Set up your first tag**, a five-step walkthrough that sets up
 the tag, says where to choose its action, and ends with a test tap. It also opens after pairing
@@ -150,17 +158,19 @@ own token, the app forgets knurd and you pair again.
 
 **Quick Settings tile and widgets.** Edit your Quick Settings and drag in **Check a tap** to
 start a check from the pull-down. On the home screen, long-press, choose Widgets and find Knura:
-**Last tap** (the newest tap and whether the server answered), **Check a tap** (one touch) and
-**Today** (today's taps, rejected ones and the 7-day chart). Widgets show what the app last
+**Last tap** (the newest tap and whether it was genuine), **Check a tap** (one touch) and
+**Today** (today's taps, stopped ones and the 7-day chart). Widgets show what the app last
 read, because only the app can unlock the token with your fingerprint; they update every time
 the app checks your server.
 
-**Settings** (the gear on Home or Server) has your name, the theme (system, light or dark, on
-Android 12 and newer), vibration, the first-tag walkthrough, clearing notifications, your
-server, and links to the docs, the source code and Android's settings for the app.
+**Settings** (your initial, or the gear, at the top right of each tab) has your name, light or
+dark (Android 12 and newer), the look (Default, Midnight, Mono or Your color) and holiday themes,
+vibration, your server, the first-tag walkthrough, and links to the docs, the source code and
+Android's settings for the app.
 
-The app follows the phone's light or dark mode unless you pick one in Settings. On a foldable, the home screen shows the actions
-and your tags side by side when the phone is open, and folding it mid-session keeps going.
+The app follows the phone's light or dark mode unless you pick one in Settings. On a tablet or an
+open foldable, the pages stay a comfortable width in the middle, and folding the phone
+mid-session keeps going.
 
 **Tapping your tags with the phone.** Once paired, the app makes two tap keys and sends them to
 knurd. From then on, holding the unlocked phone to one of your tags opens the app by itself, which

@@ -90,7 +90,7 @@ class SnapshotTest {
         assertEquals("1d 4h", Words.uptime(86400 + 4 * 3600 + 59))
         assertEquals("1h 1m", Words.uptime(3700))
         assertEquals("Tap #12 · 2 actions ran", Words.tapDetail(sample().taps[0]))
-        assertEquals("Signature did not match", Words.tapDetail(sample().taps[1]))
+        assertEquals("Not genuine: the signature didn't match", Words.tapDetail(sample().taps[1]))
     }
 
     @Test

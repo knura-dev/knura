@@ -31,7 +31,7 @@ class TagResultsTest {
         val r = TagResults.describe("tap",
             JSONObject("""{"uid":"04406B02936980","genuine":false,"why":"replayed counter","url":"https://x"}"""))
         assertFalse(r.good)
-        assertEquals("replayed counter", r.subtitle)
+        assertEquals("Replayed counter", r.subtitle)
     }
 
     @Test

@@ -31,7 +31,7 @@ class NotesTest {
                 """{"time":"2026-10-31T11:00:00Z","status":"rejected","uid":"04356B02936980","actions":0}""",
             "\"fold7\",\"kitchen-tablet\"")
         val notes = Note.changes(before, after) { if (it == "04356B02936980") "Front door" else null }
-        assertEquals(listOf("Rejected tap", "Replayed tap", "Tag set up", "New token", "Token removed"), notes.map { it.title })
+        assertEquals(listOf("Not genuine tap stopped", "Copied link stopped", "Tag set up", "New token", "Token removed"), notes.map { it.title })
         assertEquals("An unknown tag (04F3D8…9B02) failed the signature check. Nothing ran.", notes[0].body)
         assertEquals("Front door was tapped with a link that was already used. Nothing ran.", notes[1].body)
         assertTrue(notes[3].body.startsWith("kitchen-tablet"))

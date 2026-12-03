@@ -14,10 +14,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * The small moving extras of a holiday theme, drawn on a canvas: falling snow, rising embers,
- * drifting leaves and confetti, floating hearts, twinkling stars ([ParticlesView]); the decoration
- * under the home header ([StripView]); and the lights around the tap button ([RingView]).
- * With animations turned off on the phone, each one shows a still frame.
+ * The small moving extra of a holiday theme, drawn on a canvas: the decoration at the top of Home
+ * ([StripView]). With animations turned off on the phone, it shows a still frame.
  */
 private fun loop(view: View, periodMs: Long, onFrame: (Float) -> Unit): ValueAnimator? {
     if (!ValueAnimator.areAnimatorsEnabled()) return null
@@ -52,95 +50,6 @@ private val STAR = Path().apply {
         if (i == 0) moveTo(x, y) else lineTo(x, y)
     }
     close()
-}
-
-class ParticlesView(context: Context, private val holiday: Holidays.Holiday, private val s: Themes.Season) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val d = resources.displayMetrics.density
-    private var t = 0f
-    private var animator: ValueAnimator? = null
-    private val count = 22
-
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        animator = loop(this, 60_000) { t = it }
-    }
-
-    override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
-        super.onDetachedFromWindow()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        s.moon?.let { moon ->
-            paint.color = withAlpha(moon, 0.25f)
-            canvas.drawCircle(w * 0.72f, -10 * d, 70 * d, paint)
-            paint.color = moon
-            canvas.drawCircle(w * 0.72f, -10 * d, 42 * d, paint)
-        }
-        for (i in 0 until count) {
-            val x0 = ((i * 37 + 11) % 97) / 100f * w
-            val period = 14f + (i * 7) % 12 // seconds for one trip
-            val still = animator == null
-            val p = if (still) ((i * 53 + 29) % 95) / 100f else ((t * 60f / period) + i * 0.137f) % 1f
-            val colors = intArrayOf(s.a, s.b, s.c)
-            when (holiday) {
-                Holidays.Holiday.CHRISTMAS -> {
-                    paint.color = s.particle
-                    canvas.drawCircle(x0 + sin(p * 6.28f + i) * 6 * d, p * (h + 20 * d) - 10 * d, 1.6f * d, paint)
-                }
-                Holidays.Holiday.HALLOWEEN -> {
-                    val y = h - p * h * 0.85f
-                    paint.color = withAlpha(s.particle, if (p < 0.15f) p / 0.15f else 1f - (p - 0.15f) / 0.85f)
-                    canvas.drawCircle(x0, y, 1.6f * d, paint)
-                }
-                Holidays.Holiday.VALENTINE -> {
-                    val y = h - p * h * 0.85f
-                    paint.color = withAlpha(if (i % 2 == 0) s.a else s.c, 0.55f * (1f - p))
-                    drawShape(canvas, HEART, x0, y, (8 + (i % 3) * 2) * d, 0f)
-                }
-                Holidays.Holiday.JULY4 -> {
-                    val y = ((i * 53 + 29) % 95) / 100f * h
-                    val tw = if (still) 0.45f else 0.15f + 0.35f * (0.5f + 0.5f * sin((t * 60f / period + i) * 6.28f))
-                    paint.color = withAlpha(if (i % 3 == 0) s.c else s.particle, tw)
-                    drawShape(canvas, STAR, x0, y, (6 + (i % 3) * 2) * d, 0f)
-                }
-                Holidays.Holiday.THANKSGIVING, Holidays.Holiday.NEW_YEAR -> {
-                    paint.color = withAlpha(colors[i % 3], 0.65f)
-                    val x = x0 + sin(p * 6.28f + i) * 16 * d
-                    val y = p * (h + 24 * d) - 12 * d
-                    canvas.save()
-                    canvas.translate(x, y)
-                    canvas.rotate(p * 340f + i * 20)
-                    if (holiday == Holidays.Holiday.THANKSGIVING) {
-                        val r = 4.5f * d
-                        canvas.drawPath(Path().apply {
-                            moveTo(-r, r); quadTo(-r, -r, r, -r); quadTo(r, r, -r, r); close()
-                        }, paint)
-                    } else {
-                        canvas.drawRect(-1.5f * d, -4 * d, 1.5f * d, 4 * d, paint)
-                    }
-                    canvas.restore()
-                }
-            }
-        }
-    }
-
-    private fun drawShape(canvas: Canvas, path: Path, x: Float, y: Float, size: Float, angle: Float) {
-        canvas.save()
-        canvas.translate(x, y)
-        canvas.rotate(angle)
-        canvas.scale(size, size)
-        canvas.drawPath(path, paint)
-        canvas.restore()
-    }
 }
 
 /** The decoration under the home header: lights, a pumpkin patch, leaves, fireworks, hearts or bunting. */
@@ -295,44 +204,5 @@ class StripView(context: Context, private val holiday: Holidays.Holiday, private
             lineTo(cx + 2.8f * u, cy + 2.2f * u); lineTo(cx + 1.5f * u, cy + 1.6f * u); lineTo(cx, cy + 2.4f * u)
             lineTo(cx - 1.5f * u, cy + 1.6f * u); lineTo(cx - 2.8f * u, cy + 2.2f * u); close()
         }, paint)
-    }
-}
-
-/** Twelve small lights in a ring, drawn around the tap button. */
-class RingView(context: Context, private val s: Themes.Season) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val d = resources.displayMetrics.density
-    private var t = 0f
-    private var animator: ValueAnimator? = null
-
-    init {
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-    }
-
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        animator = loop(this, 3_200) { t = it }
-    }
-
-    override fun onDetachedFromWindow() {
-        animator?.cancel()
-        animator = null
-        super.onDetachedFromWindow()
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        val cx = width / 2f
-        val cy = height / 2f
-        val r = minOf(width, height) / 2f - 4 * d
-        val colors = intArrayOf(s.a, s.b, s.c)
-        for (i in 0 until 12) {
-            val a = i / 12f * 2 * PI.toFloat() - PI.toFloat() / 2
-            val on = if (animator == null) 1f else 0.6f + 0.4f * cos((t + (i % 2) * 0.5f) * 2 * PI).toFloat()
-            val c = colors[i % 3]
-            paint.color = withAlpha(c, 0.3f * on)
-            canvas.drawCircle(cx + cos(a) * r, cy + sin(a) * r, 4.5f * d, paint)
-            paint.color = withAlpha(c, on)
-            canvas.drawCircle(cx + cos(a) * r, cy + sin(a) * r, 2.5f * d, paint)
-        }
     }
 }

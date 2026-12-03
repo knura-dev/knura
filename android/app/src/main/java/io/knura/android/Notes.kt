@@ -53,18 +53,18 @@ data class Note(val kind: Kind, val title: String, val body: String, val time: I
             for (tap in next.taps) {
                 if (tap.ok || !tap.time.isAfter(before.at)) continue
                 val uid = tap.uid
-                val who = if (uid == null) "A tag" else name(uid) ?: if (before.tags.none { it.uid == uid }) "An unknown tag (${Words.shortUid(uid)})" else Words.shortUid(uid)
+                val who = if (uid == null) "A tag" else name(uid) ?: if (before.tags.none { it.uid == uid }) "An unknown tag (${Words.shortUid(uid)})" else Words.tagTitle(uid, null)
                 val why = when (tap.status) {
                     "replay" -> "was tapped with a link that was already used"
                     "malformed" -> "sent a link that isn't a Knura tap"
                     else -> "failed the signature check"
                 }
-                notes += Note(Kind.BAD, if (tap.status == "replay") "Replayed tap" else "Rejected tap", "$who $why. Nothing ran.", tap.time)
+                notes += Note(Kind.BAD, if (tap.status == "replay") "Copied link stopped" else "Not genuine tap stopped", "$who $why. Nothing ran.", tap.time)
             }
             val known = before.tags.map { it.uid }.toSet()
             for (tag in next.tags) {
                 if (tag.uid in known) continue
-                notes += Note(Kind.OK, "Tag set up", "${name(tag.uid) ?: Words.shortUid(tag.uid)} has Knura keys and your server has seen it.", next.at)
+                notes += Note(Kind.OK, "Tag set up", "${Words.tagTitle(tag.uid, name(tag.uid))} has Knura keys and your server has seen it.", next.at)
             }
             val oldTokens = before.tokens
             val newTokens = next.tokens

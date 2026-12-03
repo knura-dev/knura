@@ -14,7 +14,7 @@ object TagResults {
     fun describe(action: String, r: JSONObject): Result {
         val uid = "UID" to r.optString("uid")
         val genuine = r.has("genuine") && r.getBoolean("genuine")
-        val counter = "Tap counter" to r.optInt("counter").toString()
+        val counter = "Tap number" to "#" + r.optInt("counter")
         return when (action) {
             "provision" -> Result(true, "Tag is set up",
                 "Taps from this tag now go to knurd and run its actions.",
@@ -25,10 +25,10 @@ object TagResults {
             "reset" -> Result(true, "Tag is reset",
                 "Back to factory state: all keys zero, no link.", listOf(uid))
             "tap" -> if (genuine) {
-                Result(true, "Genuine tag", "knurd checked the tag's signature and counter.",
+                Result(true, "Genuine", "A real Knura tag, and this tap is new. knurd checked its signature and tap number.",
                     listOf(uid, counter, "Link" to r.optString("url")))
             } else {
-                Result(false, "Does not verify", r.optString("why", "knurd couldn't verify this tag."),
+                Result(false, "Not genuine, stopped", r.optString("why", "knurd couldn't verify this tag.").replaceFirstChar { it.uppercase() },
                     listOf(uid, "Link" to r.optString("url")))
             }
             else -> {
@@ -39,7 +39,7 @@ object TagResults {
                 }
                 val rows = mutableListOf(uid, "Keys" to keys, "Link" to (if (r.isNull("url")) "No link" else r.optString("url")))
                 if (r.has("genuine")) {
-                    rows += "Signature" to (if (genuine) "Genuine" else "Does NOT verify: ${r.optString("why")}")
+                    rows += "Signature" to (if (genuine) "Genuine" else "Not genuine: ${r.optString("why")}")
                     if (genuine) rows += counter
                 }
                 Result(true, "Tag info", "What knurd read from the tag.", rows)
