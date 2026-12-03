@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Settings icon**: the Android app and the self-hosted dashboard now show a gear for Settings,
+  the same one as the setup wizard and the hosted dashboard. It used to look like a sun.
 - **Android app 0.12.0, a new look**: the app now matches the redesigned dashboards. It is built
   from Material components (app bar, navigation bar, cards, chips, switches, sheets and dialogs)
   with one type scale in Inter and JetBrains Mono, which now ship inside the app, flat grey cards
