@@ -49,7 +49,7 @@ class TapRelayTest {
             chosen.addAll(ids);
             return ids.size();
         }, java.util.Set.of("living-room", "porch"));
-        assertEquals("{\"action\":\"hello\",\"connectors\":\"living-room,porch\"}", offering.hello());
+        assertEquals("{\"action\":\"hello\",\"connectors\":\"living-room,porch\",\"version\":\"dev\"}", offering.hello());
 
         String base = "{\"type\":\"tap\",\"uid\":\"042D6B02936980\",\"tappedAt\":\"2026-10-26T22:51:11Z\",";
         assertEquals(1, offering.onMessage(base + "\"counter\":1,\"actions\":\"porch, front-door\"}"));
@@ -65,7 +65,7 @@ class TapRelayTest {
 
     @Test
     void offersNothingByDefault() {
-        assertEquals("{\"action\":\"hello\",\"connectors\":\"\"}", relay.hello());
+        assertEquals("{\"action\":\"hello\",\"connectors\":\"\",\"version\":\"dev\"}", relay.hello());
         assertEquals(0, relay.onMessage(
                 "{\"type\":\"tap\",\"uid\":\"042D6B02936980\",\"counter\":4,\"tappedAt\":\"2026-10-26T22:51:11Z\",\"actions\":\"porch\"}"));
         assertEquals(List.of(), calls);

@@ -85,9 +85,13 @@ final class TapRelay {
         return Set.copyOf(offered);
     }
 
-    /** Tells the hosted account which connectors its dashboard may choose; ids only, never secrets. */
+    /**
+     * Tells the hosted account which connectors its dashboard may choose (ids only, never secrets)
+     * and which knura-link version this is, so the dashboard can say when a newer one is out.
+     */
     String hello() {
-        return "{\"action\":\"hello\",\"connectors\":\"" + String.join(",", offered) + "\"}";
+        return "{\"action\":\"hello\",\"connectors\":\"" + String.join(",", offered) + "\",\"version\":"
+                + Json.quote(Main.version()) + "}";
     }
 
     /** @return the number of actions started, or -1 if the message was ignored */
