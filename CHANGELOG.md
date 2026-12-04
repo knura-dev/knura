@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- knura-link now tells the hosted account which version it is when it connects, so the
+  dashboard can show it and say when a newer knura-link is out. Nothing else is sent.
 - **A setup page for the home link**: knura-link now has its own page at
   `http://127.0.0.1:8428/`, in the same look as knurd's. Start `knura-link` and open the sign-in
   link it prints (or run `knura-link open`): paste the pairing code, add Home Assistant, the
