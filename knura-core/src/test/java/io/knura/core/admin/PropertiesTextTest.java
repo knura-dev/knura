@@ -1,4 +1,4 @@
-package io.knura.knurd;
+package io.knura.core.admin;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 

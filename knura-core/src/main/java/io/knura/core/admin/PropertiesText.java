@@ -1,4 +1,4 @@
-package io.knura.knurd;
+package io.knura.core.admin;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -9,17 +9,17 @@ import java.util.List;
  * java.util.Properties#store} would rewrite the whole file and drop every comment, which is no
  * way to treat a file people also edit by hand.
  *
- * <p>Files are read and written as UTF-8 (as knurd and knurgN read them), so values are written
+ * <p>Files are read and written as UTF-8 (as knurd, knura-link and knurgN read them), so values are written
  * as they are, with only backslashes, line breaks and leading spaces escaped.
  */
-final class PropertiesText {
+public final class PropertiesText {
     private PropertiesText() {}
 
     /**
      * Sets {@code key} to {@code value}: the first line with that key is replaced, any later ones
      * are removed, and if there is none the setting is added at the end.
      */
-    static String set(String text, String key, String value) {
+    public static String set(String text, String key, String value) {
         String line = escape(key, true) + "=" + escape(value, false);
         List<String> out = new ArrayList<>();
         boolean done = false;
@@ -43,7 +43,7 @@ final class PropertiesText {
     }
 
     /** Removes every line that sets {@code key}. */
-    static String remove(String text, String key) {
+    public static String remove(String text, String key) {
         List<String> out = new ArrayList<>();
         for (List<String> logical : logicalLines(text)) {
             if (!key.equals(keyOf(logical))) {

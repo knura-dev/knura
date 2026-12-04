@@ -49,7 +49,7 @@ your own knurgN rules and secrets.
 | `knurctl` | The CLI: PC/SC reader, `provision`/`tap`/`info`/`reset`, `admin ...` client, resolver registration. | core |
 | `knurd` | Tap HTTP server, replay counters, the admin API on its own port, phone relay for the Android app, audit log. JDK HTTP server, no third-party libraries. | core, knurgn |
 | `knurgn` | Actions: rules per tag (`Knot`), connectors (webhook, Home Assistant, Matter bridge), Standard Webhooks signatures, delivery and retries. | nothing |
-| `knura-link` | Home link for hosted accounts: pairing, outgoing WebSocket, hands taps to knurgN. | core, knurgn |
+| `knura-link` | Home link for hosted accounts: pairing, outgoing WebSocket, hands taps to knurgN, and its own setup page on 127.0.0.1:8428. | core, knurgn |
 | `knurgn-matter` | Node.js Matter bridge: each tag shows up as a contact sensor. | (separate npm project) |
 | `knura-resolver` | Node.js AWS Lambda behind tap.knura.io. | (separate npm project) |
 | `android` | The Knura app: sets up, claims and checks tags through knurd's admin API. | (separate Gradle build) |

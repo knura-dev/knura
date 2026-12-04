@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Knura home link</title>
+<link rel="preload" href="/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/fonts/fonts.css">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<div class="top">
+  <div class="brand"><svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true"><rect x="2" y="2" width="28" height="28" rx="8" fill="none" stroke="#F28C3A" stroke-width="2.2"/><rect x="8" y="8" width="16" height="16" rx="5" fill="none" stroke="#F28C3A" stroke-width="2.2"/><rect x="12.5" y="12.5" width="7" height="7" rx="2" fill="currentColor"/></svg>Knura <small>home link</small></div>
+  <span class="addr hide-s" id="addr">127.0.0.1</span><span class="sp"></span>
+  <span class="pill" id="conn"><i class="dot"></i>Loading</span>
+</div>
+<div class="prog"><i id="progbar"></i></div>
+<div class="layout">
+  <nav class="rail" id="rail" aria-label="Steps"></nav>
+  <main class="main" id="main" aria-live="polite"></main>
+</div>
+<div class="bar" id="bar" hidden><div class="in2"><button class="btn lg ghost" id="back">Back</button><span class="sp"></span><span class="muted" id="hint"></span><button class="btn lg primary" id="next">Continue</button></div></div>
+<div id="dialog"></div>
+</body>
+</html>
