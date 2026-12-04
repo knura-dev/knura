@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A setup page for the home link**: knura-link now has its own page at
+  `http://127.0.0.1:8428/`, in the same look as knurd's. Start `knura-link` and open the sign-in
+  link it prints (or run `knura-link open`): paste the pairing code, add Home Assistant, the
+  Matter bridge or a webhook with **Find it**, **Make one** and **Send a test**, then watch a tap
+  arrive. Afterwards it shows the connection, recent taps, connectors, logs, and pairing again or
+  unpairing. Connector changes apply at once and are offered to the dashboard without a restart.
+  knura-link now starts unpaired and waits for the page, starts without a `knurgn.properties`, and
+  keeps running when the account turns it down, so you can pair again from the page. The page
+  only listens on this computer and only answers a browser signed in with that link
+  (`page.port` changes the port or turns it off). See [docs/home-link.md](docs/home-link.md).
+- The Inter and JetBrains Mono fonts moved into knura-core, shared by knurd's pages and
+  knura-link's, and so did the helper that edits `.properties` files while keeping comments.
 - **Settings icon**: the Android app and the self-hosted dashboard now show a gear for Settings,
   the same one as the setup wizard and the hosted dashboard. It used to look like a sun.
 - **Android app 0.12.0, a new look**: the app now matches the redesigned dashboards. It is built

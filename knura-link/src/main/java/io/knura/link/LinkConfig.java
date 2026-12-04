@@ -30,6 +30,8 @@ import java.util.TreeSet;
  * actions.file=knurgn.properties
  * # optional: which connectors the dashboard may choose for a tag (default: all; none: off)
  * dashboard.connectors=living-room
+ * # optional: the setup page's port on 127.0.0.1 (default 8428), or off
+ * page.port=8428
  * # optional: how much to log, and a log file besides standard error (see Logs)
  * log.level=debug
  * log.file=logs/knura-link.log
@@ -49,9 +51,11 @@ record LinkConfig(URI url, String owner, String token, Path actionsFile, Set<Str
 
     static final String DEFAULT_SECRETS_FILE = "link-secrets.properties";
     static final String DEFAULT_ACTIONS_FILE = "knurgn.properties";
+    /** The setup page's port on 127.0.0.1 (default 8428), or {@code off}. */
+    static final String PAGE_PORT = "page.port";
 
     private static final Set<String> SETTINGS = Set.of("url", "owner", "secrets.file", "actions.file", "dashboard.connectors",
-            Logs.LEVEL_SETTING, Logs.FILE_SETTING);
+            PAGE_PORT, Logs.LEVEL_SETTING, Logs.FILE_SETTING);
     private static final Set<PosixFilePermission> NOT_OWNER = EnumSet.of(
             PosixFilePermission.GROUP_READ, PosixFilePermission.GROUP_WRITE, PosixFilePermission.GROUP_EXECUTE,
             PosixFilePermission.OTHERS_READ, PosixFilePermission.OTHERS_WRITE, PosixFilePermission.OTHERS_EXECUTE);
@@ -135,6 +139,32 @@ record LinkConfig(URI url, String owner, String token, Path actionsFile, Set<Str
         try (Writer out = Files.newBufferedWriter(file, StandardCharsets.UTF_8, StandardOpenOption.CREATE_NEW)) {
             settings.store(out, "Knura home link");
         }
+    }
+
+    /**
+     * The setup page's port from {@code page.port}: 8428 when unset or when there's no file yet,
+     * 0 for {@code off}.
+     */
+    static int pagePort(Path file) throws IOException {
+        if (!Files.exists(file)) {
+            return LinkPage.DEFAULT_PORT;
+        }
+        String value = read(file).getProperty(PAGE_PORT, "").trim();
+        if (value.isEmpty()) {
+            return LinkPage.DEFAULT_PORT;
+        }
+        if (value.equals("off")) {
+            return 0;
+        }
+        try {
+            int port = Integer.parseInt(value);
+            if (port >= 1 && port <= 65535) {
+                return port;
+            }
+        } catch (NumberFormatException e) {
+            // below
+        }
+        throw new IllegalArgumentException(PAGE_PORT + " in " + file.getFileName() + " must be a port number or off");
     }
 
     private static String required(Properties settings, String key, Path file) {

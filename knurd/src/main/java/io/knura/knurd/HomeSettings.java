@@ -1,6 +1,7 @@
 package io.knura.knurd;
 
 import io.knura.core.admin.PrivateFiles;
+import io.knura.core.admin.PropertiesText;
 import io.knura.core.backup.BackupFile;
 import io.knura.core.backup.BackupRecord;
 import io.knura.core.backup.SettingsFolder;

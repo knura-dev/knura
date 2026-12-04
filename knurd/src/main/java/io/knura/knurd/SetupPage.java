@@ -10,13 +10,15 @@ import java.util.Map;
 /**
  * The web pages knurd serves on the admin listener: the setup wizard at {@code /setup} and the
  * dashboard at {@code /}. Each is one HTML page, its stylesheet and its script, all inside knurd's
- * jar, plus the Inter and JetBrains Mono fonts (SIL Open Font License, see {@code fonts/}).
+ * jar, plus the Inter and JetBrains Mono fonts (SIL Open Font License), which knura-core keeps
+ * in {@code io/knura/core/fonts/} for every Knura page.
  * Nothing is loaded from the internet, so the pages work with no connection and can't be changed
  * by anyone else's server. The files hold no settings; the pages read and change those
  * through the admin API once you sign in.
  */
 final class SetupPage {
     private static final String ROOT = "/io/knura/knurd/";
+    private static final String SHARED = "/io/knura/core/";
     private static final Map<String, String> FILES = Map.ofEntries(
             Map.entry("/", "dashboard/index.html"),
             Map.entry("/dashboard", "dashboard/index.html"),
@@ -50,7 +52,8 @@ final class SetupPage {
     static void send(HttpExchange exchange, String path) throws IOException {
         String name = FILES.get(path);
         byte[] body;
-        try (InputStream in = SetupPage.class.getResourceAsStream(ROOT + name)) {
+        String root = name.startsWith("fonts/") ? SHARED : ROOT;
+        try (InputStream in = SetupPage.class.getResourceAsStream(root + name)) {
             if (in == null) {
                 exchange.sendResponseHeaders(404, -1);
                 exchange.close();

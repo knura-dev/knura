@@ -57,7 +57,7 @@ final class TapRelay {
 
     private final Actions actions;
     private final Chosen chosen;
-    private final Set<String> offered;
+    private volatile Set<String> offered;
     private final Map<String, Boolean> seen = new LinkedHashMap<>() {
         @Override
         protected boolean removeEldestEntry(Map.Entry<String, Boolean> eldest) {
@@ -74,6 +74,15 @@ final class TapRelay {
         this.actions = actions;
         this.chosen = chosen;
         this.offered = new TreeSet<>(offered);
+    }
+
+    /** Changes which connectors the dashboard may choose, after the setup page adds or removes one. */
+    void offer(Set<String> ids) {
+        this.offered = new TreeSet<>(ids);
+    }
+
+    Set<String> offered() {
+        return Set.copyOf(offered);
     }
 
     /** Tells the hosted account which connectors its dashboard may choose; ids only, never secrets. */

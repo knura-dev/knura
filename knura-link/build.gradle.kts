@@ -19,3 +19,10 @@ tasks.named<JavaExec>("run") {
     workingDir = rootDir
     standardInput = System.`in`
 }
+
+// The setup page shows the version.
+tasks.jar {
+    manifest {
+        attributes("Implementation-Version" to project.version)
+    }
+}

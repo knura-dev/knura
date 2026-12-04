@@ -41,13 +41,47 @@ final class LinkClient {
         }
     }
 
+    /** Told when the connection opens and closes, for the setup page's status. */
+    interface Watcher {
+        void connected();
+
+        /** {@code why} is a short plain-language reason, never an address or secret. */
+        void disconnected(String why);
+    }
+
     private final LinkConfig config;
     private final TapRelay relay;
+    private final Watcher watcher;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+    private volatile Listener current;
+    private volatile boolean soon;
 
     LinkClient(LinkConfig config, TapRelay relay) {
+        this(config, relay, new Watcher() {
+            @Override
+            public void connected() {}
+
+            @Override
+            public void disconnected(String why) {}
+        });
+    }
+
+    LinkClient(LinkConfig config, TapRelay relay, Watcher watcher) {
         this.config = config;
         this.relay = relay;
+        this.watcher = watcher;
+    }
+
+    /**
+     * Closes the connection and opens a new one straight away, so the hosted account hears the
+     * connectors this home link now offers (they're sent once, when it connects).
+     */
+    void reconnect() {
+        soon = true;
+        Listener l = current;
+        if (l != null) {
+            l.closed.complete(null);
+        }
     }
 
     /** The address with the owner ID added; the token is sent separately. */
@@ -65,18 +99,28 @@ final class LinkClient {
             Instant opened = Instant.now();
             try {
                 connectOnce();
+                watcher.disconnected("the connection closed");
             } catch (ExecutionException | CompletionException e) {
                 Throwable cause = e.getCause() == null ? e : e.getCause();
                 if (cause instanceof WebSocketHandshakeException handshake) {
                     int status = handshake.getResponse().statusCode();
                     if (status == 401 || status == 403) {
-                        throw new RefusedException(status);
+                        RefusedException refused = new RefusedException(status);
+                        watcher.disconnected(refused.getMessage());
+                        throw refused;
                     }
                     LOG.log(Level.WARNING, "the hosted account answered HTTP {0}; trying again", status);
+                    watcher.disconnected("the hosted account answered HTTP " + status);
                 } else {
                     // Name the type only: messages can quote addresses but never matter here.
                     LOG.log(Level.WARNING, "couldn''t reach the hosted account ({0}); trying again", cause.getClass().getSimpleName());
+                    watcher.disconnected("couldn't reach the hosted account (" + cause.getClass().getSimpleName() + ")");
                 }
+            }
+            if (soon) {
+                soon = false;
+                gap = Duration.ofSeconds(1);
+                continue;
             }
             if (Duration.between(opened, Instant.now()).compareTo(STEADY) > 0) {
                 gap = Duration.ofSeconds(1);
@@ -90,18 +134,21 @@ final class LinkClient {
 
     private void connectOnce() throws ExecutionException, InterruptedException {
         Listener listener = new Listener();
+        current = listener;
         WebSocket socket = http.newWebSocketBuilder()
                 .header("Authorization", "Bearer " + config.token())
                 .connectTimeout(Duration.ofSeconds(15))
                 .buildAsync(address(config), listener)
                 .get();
         LOG.log(Level.INFO, "connected to {0}; waiting for taps", config.url().getHost());
+        soon = false;
         socket.sendText(relay.hello(), true).get();
+        watcher.connected();
         try {
             while (true) {
                 try {
                     listener.closed.get(KEEP_ALIVE.toMillis(), TimeUnit.MILLISECONDS);
-                    LOG.log(Level.INFO, "the hosted account closed the connection");
+                    LOG.log(Level.INFO, soon ? "reconnecting to send the new list of connectors" : "the hosted account closed the connection");
                     return;
                 } catch (TimeoutException quiet) {
                     socket.sendText(PING, true).get(15, TimeUnit.SECONDS);
@@ -110,6 +157,7 @@ final class LinkClient {
         } catch (TimeoutException e) {
             LOG.log(Level.WARNING, "the connection stopped answering");
         } finally {
+            current = null;
             socket.abort();
         }
     }
