@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
@@ -33,13 +34,20 @@ import java.util.regex.Pattern;
  * webhook.desk-webhook.url=http://127.0.0.1:8425/knura
  * matter.home.url=http://127.0.0.1:5541/tap
  * homeassistant.living-room.url=http://192.168.1.50:8123
+ * ntfy.phone.url=https://ntfy.sh
+ * ntfy.phone.message={name} was tapped at {time}
  * secrets.file=knurgn-secrets.properties
  *
  * # knurgn-secrets.properties (chmod 600)
  * desk-webhook=whsec_...
  * home=whsec_...
  * living-room=&lt;Home Assistant webhook id&gt;
+ * phone=&lt;ntfy topic&gt;
+ * phone.token=tk_...   (only for a locked topic)
  * </pre>
+ *
+ * <p>An ntfy connector may also set {@code title}, {@code message}, {@code priority} and
+ * {@code tags}; see {@link NtfyConnector}.
  *
  * Names and ids may use letters, digits, {@code .}, {@code _} and {@code -}. Unknown settings are
  * errors, so a typo can't silently switch a rule off.
@@ -47,7 +55,8 @@ import java.util.regex.Pattern;
 public final class KnurgnConfig {
     static final String DEFAULT_SECRETS_FILE = "knurgn-secrets.properties";
 
-    private static final Set<String> CONNECTOR_TYPES = Set.of("webhook", "matter", "homeassistant");
+    private static final Set<String> CONNECTOR_TYPES = Set.of("webhook", "matter", "homeassistant", "ntfy");
+    private static final Set<String> NTFY_LOOK = Set.of("title", "message", "priority", "tags");
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final Pattern UID = Pattern.compile("[0-9A-Fa-f]{14}");
     private static final Set<PosixFilePermission> NOT_OWNER = EnumSet.of(
@@ -56,7 +65,10 @@ public final class KnurgnConfig {
 
     private KnurgnConfig() {}
 
-    /** Loads the config and its secrets file and builds the engine. */
+    /**
+     * Loads the config and its secrets file and builds the engine. ntfy alerts show times in this
+     * computer's time zone and language.
+     */
     public static Knurgn load(Path file, Clock clock) throws IOException {
         Properties rules = read(file);
         Path dir = file.toAbsolutePath().getParent();
@@ -75,6 +87,11 @@ public final class KnurgnConfig {
     }
 
     static Parsed parse(Properties rules, Properties secrets, String secretsName, Clock clock) {
+        return parse(rules, secrets, secretsName, clock, ZoneId.systemDefault(), Locale.getDefault());
+    }
+
+    static Parsed parse(Properties rules, Properties secrets, String secretsName, Clock clock, ZoneId zone,
+            Locale locale) {
         for (String id : secrets.stringPropertyNames()) {
             // Never echo a bad line: it may be a bare secret pasted without its id.
             if (!NAME.matcher(id).matches() || secrets.getProperty(id).isBlank()) {
@@ -90,6 +107,12 @@ public final class KnurgnConfig {
             String[] parts = key.split("\\.");
             if (key.equals("secrets.file")) {
                 continue;
+            } else if (parts.length == 3 && parts[0].equals("ntfy") && NTFY_LOOK.contains(parts[2])) {
+                continue; // read with its ntfy.<id>.url below
+            } else if (parts.length == 3 && parts[0].equals("ntfy") && (parts[2].equals("topic") || parts[2].equals("token"))) {
+                throw new IllegalArgumentException(
+                        key + ": the topic and token are secret; put them in " + secretsName + " as " + parts[1]
+                                + "=<topic> and " + parts[1] + ".token=tk_...");
             } else if (parts.length == 3 && parts[0].equals("knot") && parts[2].equals("name")) {
                 knotNames.put(uid(parts[1]), name(key, value));
             } else if (parts.length == 3 && parts[0].equals("knot") && parts[2].equals("actions")) {
@@ -99,7 +122,11 @@ public final class KnurgnConfig {
                 String id = name(key, parts[1]);
                 String secret = secrets.getProperty(id);
                 if (secret == null) {
-                    String example = type.equals("homeassistant") ? "<webhook id>" : "whsec_...";
+                    String example = switch (type) {
+                        case "homeassistant" -> "<webhook id>";
+                        case "ntfy" -> "<topic> (make one with: echo knura-$(openssl rand -hex 10))";
+                        default -> "whsec_...";
+                    };
                     throw new IllegalArgumentException("no secret for " + type + " " + id + ": add " + id
                             + "=" + example + " to " + secretsName);
                 }
@@ -107,6 +134,10 @@ public final class KnurgnConfig {
                     case "matter" -> new MatterConnector(id, uri(key, value), WebhookSignature.parseSecret(id, secret), clock);
                     case "homeassistant" -> new HomeAssistantConnector(
                             id, uri(key, value), HomeAssistantConnector.parseWebhookId(id, secret), clock);
+                    case "ntfy" -> new NtfyConnector(id, uri(key, value), NtfyConnector.parseTopic(id, secret),
+                            secrets.getProperty(id + ".token") == null ? null
+                                    : NtfyConnector.parseToken(id, secrets.getProperty(id + ".token")),
+                            ntfyLook(rules, id), zone, locale);
                     default -> new WebhookConnector(id, uri(key, value), WebhookSignature.parseSecret(id, secret), clock);
                 };
                 if (connectors.put(id, connector) != null) {
@@ -119,10 +150,23 @@ public final class KnurgnConfig {
                 throw new IllegalArgumentException("unknown setting " + key);
             }
         }
+        for (String key : rules.stringPropertyNames()) {
+            String[] parts = key.split("\\.");
+            if (parts.length == 3 && parts[0].equals("ntfy") && NTFY_LOOK.contains(parts[2])
+                    && !(connectors.get(parts[1]) instanceof NtfyConnector)) {
+                throw new IllegalArgumentException(key + " is set, but there is no ntfy." + parts[1] + ".url");
+            }
+        }
         for (String id : secrets.stringPropertyNames()) {
-            if (!connectors.containsKey(id)) {
-                throw new IllegalArgumentException(secretsName + " has a secret for " + id
-                        + ", but there is no webhook." + id + ".url, matter." + id + ".url or homeassistant." + id + ".url");
+            if (id.endsWith(".token")) {
+                String owner = id.substring(0, id.length() - ".token".length());
+                if (!(connectors.get(owner) instanceof NtfyConnector)) {
+                    throw new IllegalArgumentException(secretsName + " has an access token for " + owner
+                            + ", but there is no ntfy." + owner + ".url; only ntfy connectors use tokens");
+                }
+            } else if (!connectors.containsKey(id)) {
+                throw new IllegalArgumentException(secretsName + " has a secret for " + id + ", but there is no webhook."
+                        + id + ".url, matter." + id + ".url, homeassistant." + id + ".url or ntfy." + id + ".url");
             }
         }
         for (String uid : knotNames.keySet()) {
@@ -154,6 +198,18 @@ public final class KnurgnConfig {
             knots.add(new Knot(uid, name, actions));
         }
         return new Parsed(knots, List.copyOf(connectors.values()));
+    }
+
+    /** An ntfy connector's optional title, message, priority and tags, with defaults for any left out. */
+    private static NtfyConnector.Look ntfyLook(Properties rules, String id) {
+        NtfyConnector.Look d = NtfyConnector.Look.defaults();
+        String prefix = "ntfy." + id + ".";
+        String tags = rules.getProperty(prefix + "tags");
+        return new NtfyConnector.Look(
+                rules.getProperty(prefix + "title", d.title()).trim(),
+                rules.getProperty(prefix + "message", d.message()).trim(),
+                rules.getProperty(prefix + "priority", d.priority()).trim().toLowerCase(Locale.ROOT),
+                tags == null ? d.tags() : NtfyConnector.parseTags(id, tags));
     }
 
     private static String uid(String text) {

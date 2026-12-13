@@ -86,6 +86,47 @@ class KnurgnConfigTest {
     }
 
     @Test
+    void buildsNtfyConnector() {
+        Properties rules = rules();
+        rules.setProperty("knot.042D6B02936980.actions", "a,phone");
+        rules.setProperty("ntfy.phone.url", "https://ntfy.sh");
+        rules.setProperty("ntfy.phone.title", "Pantry");
+        rules.setProperty("ntfy.phone.message", "{name} at {time}");
+        rules.setProperty("ntfy.phone.priority", "High");
+        rules.setProperty("ntfy.phone.tags", "dog");
+        Properties secrets = secrets();
+        secrets.setProperty("phone", NtfyConnectorTest.TOPIC);
+        secrets.setProperty("phone.token", "tk_AgQdq7mVBoFD37zQVN29RhuMzNIz2");
+        Knot knot = KnurgnConfig.knots(rules, secrets, "s", Clock.systemUTC()).get(0);
+        assertEquals(List.of("webhook", "ntfy"), knot.actions().stream().map(Connector::type).toList());
+    }
+
+    @Test
+    void rejectsNtfyMistakes() {
+        assertBad("ntfy.phone.url", "https://ntfy.sh", "no secret for ntfy phone");
+        assertBad("ntfy.a.url", "https://ntfy.sh", "two connectors are named a");
+        assertBad("ntfy.a.title", "Knura", "no ntfy.a.url");
+        assertBad("webhook.a.priority", "high", "unknown setting");
+        assertBad("ntfy.a.topic", NtfyConnectorTest.TOPIC, "put them in s");
+
+        Properties rules = rules();
+        rules.setProperty("ntfy.phone.url", "https://ntfy.sh");
+        rules.setProperty("ntfy.phone.priority", "loud");
+        Properties secrets = secrets();
+        secrets.setProperty("phone", NtfyConnectorTest.TOPIC);
+        IllegalArgumentException loud = assertThrows(
+                IllegalArgumentException.class, () -> KnurgnConfig.knots(rules, secrets, "s", Clock.systemUTC()));
+        assertTrue(loud.getMessage().contains("priority"), loud.getMessage());
+
+        Properties strayToken = secrets();
+        strayToken.setProperty("a.token", "tk_AgQdq7mVBoFD37zQVN29RhuMzNIz2");
+        IllegalArgumentException stray = assertThrows(
+                IllegalArgumentException.class, () -> KnurgnConfig.knots(rules(), strayToken, "s", Clock.systemUTC()));
+        assertTrue(stray.getMessage().contains("only ntfy connectors use tokens"), stray.getMessage());
+        assertFalse(stray.getMessage().contains("tk_AgQdq7"), stray.getMessage());
+    }
+
+    @Test
     void rejectsMistakes() {
         assertBad("homeassistant.lr.url", "http://192.168.56.101:8123", "no secret for homeassistant lr");
         assertBad("homeassistant.a.url", "http://192.168.56.101:8123", "two connectors are named a");

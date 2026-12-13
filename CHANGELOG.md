@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Phone alerts with ntfy**: a new knurgN connector sends a push notification to your phone
+  when a tag is tapped, like "Pantry was tapped at 7:42 PM", through [ntfy](https://ntfy.sh)
+  (the free public server or your own). Set `ntfy.<id>.url`, put the topic in the secrets file
+  (and `<id>.token=tk_...` for a locked topic), and optionally choose the title, message,
+  priority and emoji tags; `{name}`, `{knot}`, `{time}` and `{phone}` are filled in. Alerts never
+  carry the tag's UID, counter or a tap link, and never have action buttons. Without a token the
+  topic must be at least 16 characters. The dashboard and setup page don't offer it yet. See
+  [docs/ntfy.md](docs/ntfy.md).
 - knura-link now tells the hosted account which version it is when it connects, so the
   dashboard can show it and say when a newer knura-link is out. Nothing else is sent.
 - **A setup page for the home link**: knura-link now has its own page at
