@@ -34,6 +34,7 @@ code{font:12px/18px var(--mono);background:var(--panel2);border:1px solid var(--
 .wrap{flex-wrap:wrap}
 .stack{display:flex;flex-direction:column;gap:12px}
 .g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.g2 .span2{grid-column:1/-1}
 
 /* top bar */
 .top{position:sticky;top:0;z-index:30;height:56px;display:flex;align-items:center;gap:12px;padding:0 max(20px,env(safe-area-inset-right,0px)) 0 max(20px,env(safe-area-inset-left,0px));background:var(--side);border-bottom:1px solid var(--line)}

@@ -1132,9 +1132,11 @@ final class AdminServer implements AutoCloseable {
                 if (!HomeSettings.TYPES.contains(type)) {
                     return new Answer(404, error("not_found", null), null);
                 }
-                return only("POST", method, exchange, () -> new Answer(200, "{\"type\":" + Json.quote(type) + ",\"id\":"
-                        + Json.quote(id) + ",\"secret\":" + Json.quote(m.settings().newConnectionSecret(type, id)) + "}",
-                        "new secret for " + type + " " + id));
+                return only("POST", method, exchange, () -> {
+                    String secret = m.settings().newConnectionSecret(type, id);
+                    return new Answer(200, "{\"type\":" + Json.quote(type) + ",\"id\":" + Json.quote(id) + ",\"secret\":"
+                            + Json.quote(secret) + subscribeJson(m, type, id, secret) + "}", "new secret for " + type + " " + id);
+                });
             }
             if (parts.length == 4 && parts[1].equals("connections")) {
                 String type = parts[2];
@@ -1147,9 +1149,23 @@ final class AdminServer implements AutoCloseable {
                     return new Answer(200, "{\"removed\":" + Json.quote(id) + "}", "removed " + type + " " + id);
                 }
                 return only("PUT", method, exchange, () -> {
-                    Optional<String> secret = m.settings().putConnection(type, id, text(f, "url"));
+                    Map<String, String> extra = new java.util.HashMap<>();
+                    if (type.equals("ntfy")) {
+                        for (String key : NTFY_FIELDS) {
+                            Object v = f.get(key);
+                            if (v != null && !(v instanceof String)) {
+                                throw new IllegalArgumentException(key + " must be text");
+                            }
+                            if (v != null) {
+                                extra.put(key, (String) v);
+                            }
+                        }
+                    }
+                    Optional<String> secret = m.settings().putConnection(type, id,
+                            type.equals("ntfy") ? optionalText(f, "url") : text(f, "url"), extra);
                     return new Answer(200, "{\"type\":" + Json.quote(type) + ",\"id\":" + Json.quote(id)
-                            + ",\"secret\":" + Json.quote(secret.orElse(null)) + "}",
+                            + ",\"secret\":" + Json.quote(secret.orElse(null))
+                            + subscribeJson(m, type, id, secret.orElse(null)) + "}",
                             (secret.isPresent() ? "added " : "changed ") + type + " " + id);
                 });
             }
@@ -1284,19 +1300,7 @@ final class AdminServer implements AutoCloseable {
         if (o == null) {
             return "{\"on\":false,\"urls\":[],\"fingerprint\":null,\"qr\":null,\"firewall\":null}";
         }
-        String qr = "null";
-        if (!o.urls().isEmpty()) {
-            boolean[][] code = io.knura.core.admin.QrCode.encode(o.urls().get(0) + "/");
-            StringBuilder b = new StringBuilder("[");
-            for (int y = 0; y < code.length; y++) {
-                StringBuilder row = new StringBuilder();
-                for (boolean dark : code[y]) {
-                    row.append(dark ? '1' : '0');
-                }
-                b.append(y == 0 ? "" : ",").append('"').append(row).append('"');
-            }
-            qr = b.append(']').toString();
-        }
+        String qr = o.urls().isEmpty() ? "null" : qrJson(o.urls().get(0) + "/");
         return "{\"on\":" + o.on() + ",\"urls\":" + jsonList(o.urls()) + ",\"fingerprint\":" + Json.quote(o.fingerprint())
                 + ",\"qr\":" + qr + ",\"firewall\":" + Json.quote(o.firewall()) + "}";
     }
@@ -1431,6 +1435,7 @@ final class AdminServer implements AutoCloseable {
             LiveActions.Last l = last.get(c.id());
             json.append(sep).append("{\"type\":").append(Json.quote(c.type())).append(",\"id\":").append(Json.quote(c.id()))
                     .append(",\"url\":").append(Json.quote(c.url())).append(",\"usedBy\":").append(jsonList(c.usedBy()))
+                    .append(c.extra().isEmpty() ? "" : ",\"ntfy\":" + flatJson(c.extra()))
                     .append(",\"last\":").append(l == null ? "null" : "{\"time\":\"" + l.time() + "\",\"result\":"
                             + Json.quote(l.outcome()) + ",\"detail\":" + Json.quote(l.detail()) + ",\"test\":" + l.test() + "}")
                     .append('}');
@@ -1523,6 +1528,51 @@ final class AdminServer implements AutoCloseable {
             throw new IllegalArgumentException(name + " must be text");
         }
         return v == null || ((String) v).isBlank() ? null : (String) v;
+    }
+
+    /** The fields a PUT of an ntfy connector may carry, besides its url. */
+    private static final List<String> NTFY_FIELDS = List.of("topic", "token", "title", "message", "priority", "tags");
+
+    private static String flatJson(Map<String, String> map) {
+        StringBuilder json = new StringBuilder("{");
+        String sep = "";
+        for (Map.Entry<String, String> e : new java.util.TreeMap<>(map).entrySet()) {
+            json.append(sep).append(Json.quote(e.getKey())).append(':').append(Json.quote(e.getValue()));
+            sep = ",";
+        }
+        return json.append('}').toString();
+    }
+
+    /**
+     * For an ntfy connector whose topic was just made or changed: how to subscribe to it, so the page
+     * can show a QR code once. {@code app} is the ntfy app's own link (Android opens it straight
+     * from the camera); {@code web} is the topic's page on the server, for typing or for iPhone.
+     */
+    private String subscribeJson(Manage m, String type, String id, String topic) throws IOException {
+        if (!type.equals("ntfy") || topic == null) {
+            return "";
+        }
+        String server = m.settings().connections().stream().filter(c -> c.type().equals(type) && c.id().equals(id))
+                .map(HomeSettings.Connection::url).findFirst().orElse(HomeSettings.NTFY_DEFAULT_SERVER);
+        URI uri = URI.create(server);
+        String host = uri.getHost() + (uri.getPort() == -1 ? "" : ":" + uri.getPort());
+        String app = "ntfy://" + host + "/" + topic + "?display=Knura" + ("http".equals(uri.getScheme()) ? "&secure=false" : "");
+        String web = uri.getScheme() + "://" + host + "/" + topic;
+        return ",\"subscribe\":{\"app\":" + Json.quote(app) + ",\"web\":" + Json.quote(web) + ",\"server\":"
+                + Json.quote(host) + ",\"qr\":" + qrJson(app) + "}";
+    }
+
+    private static String qrJson(String text) {
+        boolean[][] code = io.knura.core.admin.QrCode.encode(text);
+        StringBuilder b = new StringBuilder("[");
+        for (int y = 0; y < code.length; y++) {
+            StringBuilder row = new StringBuilder();
+            for (boolean dark : code[y]) {
+                row.append(dark ? '1' : '0');
+            }
+            b.append(y == 0 ? "" : ",").append('"').append(row).append('"');
+        }
+        return b.append(']').toString();
     }
 
     private static String jsonList(List<String> items) {

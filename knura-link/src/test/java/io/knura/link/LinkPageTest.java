@@ -242,4 +242,14 @@ class LinkPageTest {
         assertTrue(Files.readString(dir.resolve("link.properties")).contains("dashboard.connectors=none"));
         assertNotNull(home.config());
     }
+
+    @Test
+    void aPhoneAlertGetsARandomTopicOnNtfySh() throws Exception {
+        String topic = home.putConnection("ntfy", "phone-alerts", "", null).orElseThrow();
+        assertTrue(topic.matches("knura-[a-z0-9]{20}"), topic);
+        assertTrue(home.connections().stream().anyMatch(c -> c.type().equals("ntfy") && c.url().equals("https://ntfy.sh")));
+        assertTrue(home.offered().contains("phone-alerts"), "the dashboard can pick it");
+        home.removeConnection("phone-alerts");
+        assertTrue(home.connections().isEmpty());
+    }
 }

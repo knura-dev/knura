@@ -30,7 +30,8 @@ import java.util.regex.Pattern;
  * knura-link loads them at start-up; if that fails, the files are put back and nothing changes.
  */
 final class LinkHome {
-    static final Set<String> TYPES = Set.of("webhook", "homeassistant", "matter");
+    static final Set<String> TYPES = Set.of("webhook", "homeassistant", "matter", "ntfy");
+    private static final String TOPIC_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
     static final String SECRETS_FILE = "knurgn-secrets.properties";
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     /** What Home Assistant accepts as a webhook id, and knurgN's shortest. */
@@ -181,14 +182,18 @@ final class LinkHome {
     /**
      * Adds a connector, or changes the address of one. A new one needs a secret: for Home
      * Assistant, the webhook id from the automation ({@code secret}, or one made here when it's
-     * null); for a webhook or the Matter bridge, a new {@code whsec_} signing secret is always made.
+     * null); for a webhook or the Matter bridge, a new {@code whsec_} signing secret is always made;
+     * for an ntfy phone alert, a long random topic (subscribe to it in the ntfy app).
      * Returns the secret when a new one was saved, so the page can show it this once.
      */
     synchronized Optional<String> putConnection(String type, String id, String url, String secret) throws IOException {
         if (!TYPES.contains(type)) {
-            throw new IllegalArgumentException("pick Home Assistant, Matter bridge or webhook");
+            throw new IllegalArgumentException("pick Home Assistant, Matter bridge, webhook or phone alert");
         }
         id(id);
+        if (type.equals("ntfy") && (url == null || url.isBlank())) {
+            url = "https://ntfy.sh";
+        }
         if (url == null || url.isBlank() || url.length() > 2048) {
             throw new IllegalArgumentException("give the address to send to");
         }
@@ -242,8 +247,15 @@ final class LinkHome {
         Path actions = actionsFile();
         Properties rules = load(actions);
         Path secretsFile = secretsFile(actions, rules);
-        String secrets = Files.exists(secretsFile) ? PropertiesText.remove(read(secretsFile), id) : null;
-        change(actions, PropertiesText.remove(read(actions), c.type() + "." + id + ".url"), secretsFile, secrets);
+        String secrets = Files.exists(secretsFile)
+                ? PropertiesText.remove(PropertiesText.remove(read(secretsFile), id), id + ".token") : null;
+        String rulesText = PropertiesText.remove(read(actions), c.type() + "." + id + ".url");
+        if (c.type().equals("ntfy")) {
+            for (String look : List.of("title", "message", "priority", "tags")) {
+                rulesText = PropertiesText.remove(rulesText, "ntfy." + id + "." + look);
+            }
+        }
+        change(actions, rulesText, secretsFile, secrets);
         stopOffering(id);
     }
 
@@ -333,6 +345,13 @@ final class LinkHome {
     }
 
     private String newSecret(String type) {
+        if (type.equals("ntfy")) {
+            StringBuilder topic = new StringBuilder("knura-"); // about 103 random bits: the topic is the password
+            for (int i = 0; i < 20; i++) {
+                topic.append(TOPIC_CHARS.charAt(random.nextInt(TOPIC_CHARS.length())));
+            }
+            return topic.toString();
+        }
         if (type.equals("homeassistant")) {
             byte[] b = new byte[36];
             random.nextBytes(b);

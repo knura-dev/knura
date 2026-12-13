@@ -556,6 +556,54 @@ class SetupApiTest {
     }
 
     @Test
+    void aPhoneAlertGetsARandomTopicItsLookAndAnOptionalToken() throws Exception {
+        String cookie = cookie(send("POST", "/v1/password", "{\"password\":\"lantern-orbit-42\"}", null));
+        String server = "http://127.0.0.1:" + hook.getAddress().getPort();
+
+        HttpResponse<String> added = send("PUT", "/v1/connections/ntfy/phone-alerts",
+                "{\"url\":\"" + server + "\",\"title\":\"Front hall\",\"message\":\"{name} at {time}\",\"priority\":\"high\","
+                        + "\"tags\":\"dog\"}", cookie);
+        assertEquals(200, added.statusCode(), added.body());
+        String topic = added.body().replaceAll(".*\"secret\":\"([^\"]+)\".*", "$1");
+        assertTrue(topic.matches("knura-[a-z0-9]{20}"), "a long random topic: " + added.body());
+        assertTrue(added.body().contains("\"app\":\"ntfy://127.0.0.1:" + hook.getAddress().getPort() + "/" + topic
+                + "?display=Knura&secure=false\""), added.body());
+        assertTrue(added.body().contains("\"qr\":[\""), "a QR code to subscribe with");
+
+        String rules = Files.readString(dir.resolve(HomeSettings.DEFAULT_ACTIONS_FILE));
+        assertTrue(rules.contains("ntfy.phone-alerts.priority=high") && !rules.contains(topic), rules);
+        assertTrue(Files.readString(dir.resolve(HomeSettings.DEFAULT_SECRETS_FILE)).contains("phone-alerts=" + topic));
+        String conns = send("GET", "/v1/connections", null, cookie).body();
+        assertTrue(conns.contains("\"ntfy\":{\"message\":\"{name} at {time}\",\"priority\":\"high\",\"tags\":\"dog\","
+                + "\"title\":\"Front hall\"}") && !conns.contains(topic), conns);
+
+        HttpResponse<String> test = send("POST", "/v1/connections/ntfy/phone-alerts/test", null, cookie);
+        assertTrue(test.body().contains("\"delivered\""), test.body());
+        String body = received.poll(10, TimeUnit.SECONDS);
+        assertTrue(body != null && body.contains("\"topic\":\"" + topic + "\"") && body.contains("\"title\":\"Front hall\"")
+                && body.contains("\"priority\":4"), body);
+
+        HttpResponse<String> token = send("PUT", "/v1/connections/ntfy/phone-alerts",
+                "{\"url\":\"" + server + "\",\"token\":\"tk_abcdefgh12345678\",\"priority\":\"\"}", cookie);
+        assertTrue(token.body().contains("\"secret\":null") && !token.body().contains("subscribe"), "the topic stays: " + token.body());
+        conns = send("GET", "/v1/connections", null, cookie).body();
+        assertTrue(conns.contains("\"token\":\"saved\"") && !conns.contains("tk_abc") && !conns.contains("priority"), conns);
+        assertTrue(Files.readString(dir.resolve(HomeSettings.DEFAULT_SECRETS_FILE)).contains("phone-alerts.token=tk_abcdefgh12345678"));
+
+        HttpResponse<String> shortTopic = send("PUT", "/v1/connections/ntfy/other", "{\"topic\":\"short\"}", cookie);
+        assertEquals(400, shortTopic.statusCode(), shortTopic.body());
+        assertFalse(shortTopic.body().contains("short\""), "never echoes the topic: " + shortTopic.body());
+
+        HttpResponse<String> fresh = send("POST", "/v1/connections/ntfy/phone-alerts/secret", null, cookie);
+        assertTrue(fresh.body().contains("\"subscribe\":{") && !fresh.body().contains(topic), fresh.body());
+
+        assertEquals(200, send("DELETE", "/v1/connections/ntfy/phone-alerts", null, cookie).statusCode());
+        assertFalse(Files.readString(dir.resolve(HomeSettings.DEFAULT_SECRETS_FILE)).contains("phone-alerts"));
+        assertFalse(Files.readString(dir.resolve(HomeSettings.DEFAULT_ACTIONS_FILE)).contains("ntfy.phone-alerts"));
+        assertFalse(Files.readString(dir.resolve("audit.log")).contains(topic), "never logged");
+    }
+
+    @Test
     void aLostSecretCanBeReplaced() throws Exception {
         String cookie = cookie(send("POST", "/v1/password", "{\"password\":\"lantern-orbit-42\"}", null));
         assertEquals(404, send("POST", "/v1/connections/homeassistant/home-assistant/secret", null, cookie).statusCode(),

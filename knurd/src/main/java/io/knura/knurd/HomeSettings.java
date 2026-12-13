@@ -51,7 +51,11 @@ final class HomeSettings {
     static final String LABELS_FILE = "knurd-tags.properties";
     static final String DEFAULT_ACTIONS_FILE = "knurgn.properties";
     static final String DEFAULT_SECRETS_FILE = "knurgn-secrets.properties";
-    static final Set<String> TYPES = Set.of("webhook", "homeassistant", "matter");
+    static final Set<String> TYPES = Set.of("webhook", "homeassistant", "matter", "ntfy");
+    /** How an ntfy alert looks: kept in the actions file as {@code ntfy.<id>.<key>}. */
+    static final List<String> NTFY_LOOK = List.of("title", "message", "priority", "tags");
+    static final String NTFY_DEFAULT_SERVER = "https://ntfy.sh";
+    private static final String TOPIC_CHARS = "abcdefghijklmnopqrstuvwxyz0123456789";
     static final int MAX_LABEL = 40;
     private static final Pattern ID = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final Pattern UID = Pattern.compile("[0-9A-F]{14}");
@@ -70,8 +74,15 @@ final class HomeSettings {
     /** The name that stands after {@link #syncName}, and when it was set. */
     record Named(String name, long changedAt) {}
 
-    /** A connector, without its secret. */
-    record Connection(String type, String id, String url, List<String> usedBy) {}
+    /**
+     * A connector, without its secret. {@code extra} is only for ntfy: its look settings and
+     * {@code token=saved} when an access token is kept (the token itself never leaves the file).
+     */
+    record Connection(String type, String id, String url, List<String> usedBy, Map<String, String> extra) {
+        Connection(String type, String id, String url, List<String> usedBy) {
+            this(type, id, url, usedBy, Map.of());
+        }
+    }
 
     private final Path knurdFile;
     private final Path dir;
@@ -340,6 +351,7 @@ final class HomeSettings {
         }
         Properties rules = load(actionsFile);
         Map<String, List<String>> uses = tagActions();
+        Properties secrets = null;
         for (String key : new TreeSet<>(rules.stringPropertyNames())) {
             String[] parts = key.split("\\.");
             if (parts.length == 3 && TYPES.contains(parts[0]) && parts[2].equals("url")) {
@@ -349,24 +361,34 @@ final class HomeSettings {
                         by.add(uid);
                     }
                 });
-                out.add(new Connection(parts[0], parts[1], rules.getProperty(key).trim(), by));
+                Map<String, String> extra = new java.util.LinkedHashMap<>();
+                if (parts[0].equals("ntfy")) {
+                    for (String look : NTFY_LOOK) {
+                        String v = rules.getProperty("ntfy." + parts[1] + "." + look);
+                        if (v != null) {
+                            extra.put(look, v.trim());
+                        }
+                    }
+                    if (secrets == null) {
+                        secrets = loadSecrets(rules);
+                    }
+                    if (secrets.getProperty(parts[1] + ".token") != null) {
+                        extra.put("token", "saved");
+                    }
+                }
+                out.add(new Connection(parts[0], parts[1], rules.getProperty(key).trim(), by, Map.copyOf(extra)));
             }
         }
         return out;
     }
 
     /**
-     * Adds a connector or changes its address. A new one gets a fresh secret (a whsec_ signing
-     * secret, or a Home Assistant webhook id), returned here once and never again; changing the
-     * address of an existing one keeps its secret, and returns empty.
-     */
-    /**
-     * Gives a connector a fresh secret (a new Home Assistant webhook id, or signing secret), for when
+     * Gives a connector a fresh secret (a new Home Assistant webhook id, ntfy topic or signing secret), for when
      * the old one is lost. The old one stops working at once. Returns the new one, shown only now.
      */
     synchronized String newConnectionSecret(String type, String id) throws IOException {
         if (!TYPES.contains(type)) {
-            throw new IllegalArgumentException("type must be webhook, homeassistant or matter");
+            throw new IllegalArgumentException("type must be webhook, homeassistant, matter or ntfy");
         }
         id(id);
         if (actionsFile == null || !Files.exists(actionsFile)
@@ -381,13 +403,40 @@ final class HomeSettings {
         return secret;
     }
 
+    /**
+     * Adds a connector or changes its address. A new one gets a fresh secret (a whsec_ signing
+     * secret, or a Home Assistant webhook id, or an
+     * ntfy topic), returned here once and never again; changing the
+     * address of an existing one keeps its secret, and returns empty.
+     */
     synchronized Optional<String> putConnection(String type, String id, String url) throws IOException {
+        return putConnection(type, id, url, Map.of());
+    }
+
+    /**
+     * Adds or changes a connector, as {@link #putConnection(String, String, String)}. For ntfy,
+     * {@code extra} may hold {@code topic} (the "secret": made at random when a new connector has
+     * none), {@code token} (an access token; empty takes it away), and the look settings in
+     * {@link #NTFY_LOOK} (empty goes back to the default). Keys left out stay as they are. Returns
+     * the topic when it is new or changed, since that is the only time the page can show it.
+     */
+    synchronized Optional<String> putConnection(String type, String id, String url, Map<String, String> extra)
+            throws IOException {
         if (!TYPES.contains(type)) {
-            throw new IllegalArgumentException("type must be webhook, homeassistant or matter");
+            throw new IllegalArgumentException("type must be webhook, homeassistant, matter or ntfy");
         }
         id(id);
+        boolean ntfy = type.equals("ntfy");
+        if (ntfy && (url == null || url.isBlank())) {
+            url = NTFY_DEFAULT_SERVER;
+        }
         if (url == null || url.isBlank() || url.length() > 2048) {
             throw new IllegalArgumentException("url: give the address to send to");
+        }
+        for (String key : extra.keySet()) {
+            if (!ntfy || !(key.equals("topic") || key.equals("token") || NTFY_LOOK.contains(key))) {
+                throw new IllegalArgumentException(key + ": only ntfy connectors have that setting");
+            }
         }
         ensureActionsFile();
         Properties rules = load(actionsFile);
@@ -401,11 +450,27 @@ final class HomeSettings {
         Properties secretProps = new Properties();
         secretProps.load(new StringReader(secrets));
         String secret = null;
-        if (secretProps.getProperty(id) == null) {
+        String topic = extra.get("topic");
+        if (topic != null && !topic.isBlank()) {
+            secret = topic.trim();
+            secrets = PropertiesText.set(secrets, id, secret);
+        } else if (secretProps.getProperty(id) == null) {
             secret = newSecret(type);
             secrets = PropertiesText.set(secrets, id, secret);
         }
+        String token = extra.get("token");
+        if (token != null) {
+            secrets = token.isBlank() ? PropertiesText.remove(secrets, id + ".token")
+                    : PropertiesText.set(secrets, id + ".token", token.trim());
+        }
         String rulesText = PropertiesText.set(read(actionsFile), type + "." + id + ".url", url.trim());
+        for (String look : NTFY_LOOK) {
+            String v = extra.get(look);
+            if (v != null) {
+                String key = "ntfy." + id + "." + look;
+                rulesText = v.isBlank() ? PropertiesText.remove(rulesText, key) : PropertiesText.set(rulesText, key, v.trim());
+            }
+        }
         change(rulesText, secretsFile, secrets);
         return Optional.ofNullable(secret);
     }
@@ -413,7 +478,7 @@ final class HomeSettings {
     /** Removes a connector and its secret. Refused while a tag still uses it. */
     synchronized void removeConnection(String type, String id) throws IOException {
         if (!TYPES.contains(type)) {
-            throw new IllegalArgumentException("type must be webhook, homeassistant or matter");
+            throw new IllegalArgumentException("type must be webhook, homeassistant, matter or ntfy");
         }
         id(id);
         if (actionsFile == null || !Files.exists(actionsFile) || load(actionsFile).getProperty(type + "." + id + ".url") == null) {
@@ -426,8 +491,15 @@ final class HomeSettings {
         }
         Properties rules = load(actionsFile);
         Path secretsFile = secretsFile(rules);
-        String secrets = Files.exists(secretsFile) ? PropertiesText.remove(read(secretsFile), id) : "";
-        change(PropertiesText.remove(read(actionsFile), type + "." + id + ".url"), secretsFile, secrets);
+        String secrets = Files.exists(secretsFile)
+                ? PropertiesText.remove(PropertiesText.remove(read(secretsFile), id), id + ".token") : "";
+        String rulesText = PropertiesText.remove(read(actionsFile), type + "." + id + ".url");
+        if (type.equals("ntfy")) {
+            for (String look : NTFY_LOOK) {
+                rulesText = PropertiesText.remove(rulesText, "ntfy." + id + "." + look);
+            }
+        }
+        change(rulesText, secretsFile, secrets);
     }
 
     /** Sets which connectors a tag runs, in order. An empty list takes the tag's rule away. */
@@ -671,7 +743,20 @@ final class HomeSettings {
                 .resolve(rules.getProperty("secrets.file", DEFAULT_SECRETS_FILE).trim());
     }
 
+    private Properties loadSecrets(Properties rules) throws IOException {
+        Path file = secretsFile(rules);
+        return Files.exists(file) ? load(file) : new Properties();
+    }
+
     private String newSecret(String type) {
+        if (type.equals("ntfy")) {
+            // A topic is like a password on a public ntfy server: 20 random characters is about 103 bits.
+            StringBuilder topic = new StringBuilder("knura-");
+            for (int i = 0; i < 20; i++) {
+                topic.append(TOPIC_CHARS.charAt(random.nextInt(TOPIC_CHARS.length())));
+            }
+            return topic.toString();
+        }
         if (type.equals("homeassistant")) {
             byte[] b = new byte[36];
             random.nextBytes(b);

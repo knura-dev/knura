@@ -8,8 +8,15 @@
   (and `<id>.token=tk_...` for a locked topic), and optionally choose the title, message,
   priority and emoji tags; `{name}`, `{knot}`, `{time}` and `{phone}` are filled in. Alerts never
   carry the tag's UID, counter or a tap link, and never have action buttons. Without a token the
-  topic must be at least 16 characters. The dashboard and setup page don't offer it yet. See
-  [docs/ntfy.md](docs/ntfy.md).
+  topic must be at least 16 characters. See [docs/ntfy.md](docs/ntfy.md).
+- **Phone alerts on the dashboard and setup pages**: the self-hosted dashboard's **Add an
+  action** now has **Phone alert**. It fills in ntfy.sh, makes a long random topic, shows a QR code
+  to subscribe in the ntfy app, and has a live preview of the alert while you pick its title,
+  message, priority and icon; an access token for a locked topic is optional. The setup page's
+  step 6 offers **Send me a phone alert** first, and knura-link's setup page has **Phone alert**
+  too. The admin API's connection endpoints take `ntfy` with these settings (see
+  [docs/setup-api.md](docs/setup-api.md)); the topic and token are shown only when made, never
+  listed.
 - knura-link now tells the hosted account which version it is when it connects, so the
   dashboard can show it and say when a newer knura-link is out. Nothing else is sent.
 - **A setup page for the home link**: knura-link now has its own page at
