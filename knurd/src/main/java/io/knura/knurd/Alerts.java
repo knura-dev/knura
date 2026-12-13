@@ -215,7 +215,7 @@ final class Alerts implements AutoCloseable {
 
     private void send(Event event, String key, Alert alert) {
         Settings s = settings;
-        if (!s.on(event) || !allowed(key)) {
+        if (!s.on(event) || !allowed(event, key)) {
             return;
         }
         String connector = s.connector();
@@ -231,18 +231,25 @@ final class Alerts implements AutoCloseable {
         });
     }
 
-    /** At most one alert per key every {@link #SAME_EVENT}, and {@link #MAX_PER_WINDOW} an hour. */
-    private synchronized boolean allowed(String key) {
+    /**
+     * At most one alert per key every {@link #SAME_EVENT}, and {@link #MAX_PER_WINDOW} an hour. A held back alert
+     * says so in the log (by its kind, never the key, which can hold a UID), so a quiet phone doesn't look broken.
+     */
+    private synchronized boolean allowed(Event event, String key) {
         Instant now = clock.instant();
         Instant last = lastSent.get(key);
         if (last != null && now.isBefore(last.plus(SAME_EVENT))) {
+            LOG.log(Level.INFO, "held back a " + event.setting + " alert: one was sent at " + time.format(last)
+                    + " (at most one every " + SAME_EVENT.toMinutes() + " minutes), next one can go at "
+                    + time.format(last.plus(SAME_EVENT)));
             return false;
         }
         while (!sentInWindow.isEmpty() && !now.isBefore(sentInWindow.peekFirst().plus(WINDOW))) {
             sentInWindow.pollFirst();
         }
         if (sentInWindow.size() >= MAX_PER_WINDOW) {
-            LOG.log(Level.DEBUG, "alert dropped: already " + MAX_PER_WINDOW + " in the last hour");
+            LOG.log(Level.INFO, "held back a " + event.setting + " alert: " + MAX_PER_WINDOW
+                    + " were sent in the last hour, next one can go at " + time.format(sentInWindow.peekFirst().plus(WINDOW)));
             return false;
         }
         if (lastSent.size() > 1000) {
