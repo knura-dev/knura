@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 0.8.0 (2026-12-13)
+
+Phone alerts with [ntfy](https://ntfy.sh): a tap can buzz your phone, and knurd can warn you when
+something looks wrong.
+
 - **Phone alerts with ntfy**: a new knurgN connector sends a push notification to your phone
   when a tag is tapped, like "Pantry was tapped at 7:42 PM", through [ntfy](https://ntfy.sh)
   (the free public server or your own). Set `ntfy.<id>.url`, put the topic in the secrets file
@@ -24,6 +29,12 @@
   too. The admin API's connection endpoints take `ntfy` with these settings (see
   [docs/setup-api.md](docs/setup-api.md)); the topic and token are shown only when made, never
   listed.
+
+## 0.5.0-alpha to 0.7.0 (2026-10-28 to 2026-12-04)
+
+Everything below was released across v0.5.0-alpha, v0.6.0-alpha, v0.6.1 and v0.7.0; see each
+[release](https://github.com/knura-dev/knura/releases) for its pull requests.
+
 - knura-link now tells the hosted account which version it is when it connects, so the
   dashboard can show it and say when a newer knura-link is out. Nothing else is sent.
 - **A setup page for the home link**: knura-link now has its own page at
