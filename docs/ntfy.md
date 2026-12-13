@@ -19,7 +19,7 @@ only taps that knurd has checked and never seen before send an alert.
 
 - **Knura works with your phone**: tapping a tag shows "Tap verified". If not, follow
   [setup-from-release.md](setup-from-release.md) first.
-- **Your knurd has the ntfy connector.** It's in releases after v0.7.0.
+- **Your knurd has the ntfy connector.** It's in v0.8.0 and later.
 - Run the commands below in your settings folder, where `knurd.properties` is.
 
 ## The easy way: the dashboard or setup page
