@@ -182,7 +182,7 @@ const sum = a => a.reduce((x, y) => x + y, 0);
 const bare = u => String(u || '').replace(/^https?:\/\//, '');
 
 // ---------- actions (connectors) ----------
-const KINDS = { homeassistant: ['Home Assistant', 'house'], matter: ['Matter bridge', 'matter'], webhook: ['Webhook', 'link'] };
+const KINDS = { homeassistant: ['Home Assistant', 'house'], matter: ['Matter bridge', 'matter'], webhook: ['Webhook', 'link'], ntfy: ['Phone alert (ntfy)', 'bell'] };
 const kindOf = c => KINDS[Object.keys(KINDS).find(k => k === c.type)] || ['Action', 'bolt']; // only our own type names reach the page
 const slug = v => String(v).toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|[-_]+$/g, '').slice(0, 32);
 const connBy = (type, id) => S.conns.find(c => c.type === type && c.id === id);
@@ -548,15 +548,15 @@ function vActions() {
   const used = c => (c.usedBy || []).map(u => tagName(tagByUid(u) || { uid: u })), bad = badConns();
   const body = `${head('Actions', 'What a genuine tap does. Actions run on this computer, inside your home network.', `<button class="btn p" data-act="add-conn">${ico('plus', 14, 2)}Add an action</button>`)}
   <div class="stack">
-  <section class="panel"><div class="flow"><span class="s"><span class="ti">${ico('nfc', 14)}</span>A tag is tapped</span><span class="arr">${ico('chev', 14)}</span><span class="s"><span class="ti">${MARK(14)}</span>This computer checks it’s genuine</span><span class="arr">${ico('chev', 14)}</span><span class="s"><span class="ti">${ico('bolt', 14)}</span>Its actions run here</span><span class="muted s12" style="margin-left:auto">Home Assistant, Matter or any webhook</span></div></section>
+  <section class="panel"><div class="flow"><span class="s"><span class="ti">${ico('nfc', 14)}</span>A tag is tapped</span><span class="arr">${ico('chev', 14)}</span><span class="s"><span class="ti">${MARK(14)}</span>This computer checks it’s genuine</span><span class="arr">${ico('chev', 14)}</span><span class="s"><span class="ti">${ico('bolt', 14)}</span>Its actions run here</span><span class="muted s12" style="margin-left:auto">Home Assistant, Matter, a webhook or a phone alert</span></div></section>
   ${bad.length ? `<div class="callout bad"><span class="ti" style="color:var(--bad)">${ico('warn')}</span><div><b>${esc(bad.map(c => c.id).join(', '))} ${bad.length === 1 ? 'isn’t' : 'aren’t'} answering</b><p>${esc(connState(bad[0])[2])}. Check it’s on and its address hasn’t changed, then send a test.</p></div><button class="btn sm r2" data-act="log-for" data-i="${S.conns.indexOf(bad[0])}">See it in the log</button></div>` : ''}
   <section class="panel">${S.conns.length ? `<div class="tw"><table><thead><tr><th>Action</th><th class="hide-md">Address</th><th class="hide-sm">Used by</th><th>Status</th><th></th></tr></thead><tbody>${S.conns.map((c, i) => {
     const [k, ic] = kindOf(c), u = used(c), [tone, word, sub] = connState(c);
-    return `<tr><td><div class="tn"><span class="ti">${ico(ic, 14)}</span><span><span class="mono" style="font-size:13px;display:block">${esc(c.id)}</span><small class="muted s12" style="font-weight:400">${k}</small></span></div></td><td class="mono muted hide-md">${esc(c.url || '')}</td><td class="soft hide-sm wrap">${u.length ? esc(u.join(', ')) : '<span class="muted">No tags yet</span>'}</td>
+    return `<tr><td><div class="tn"><span class="ti">${ico(ic, 14)}</span><span><span class="mono" style="font-size:13px;display:block">${esc(c.id)}</span><small class="muted s12" style="font-weight:400">${k}</small></span></div></td><td class="mono muted hide-md">${esc(c.type === 'ntfy' ? bare(c.url) : c.url || '')}</td><td class="soft hide-sm wrap">${u.length ? esc(u.join(', ')) : '<span class="muted">No tags yet</span>'}</td>
       <td class="wrap" style="min-width:150px"><span class="st ${tone === 'bad' ? 'bad' : ''}"><i class="dot ${tone}"></i>${word}</span><small class="muted s12" style="display:block">${esc(sub)}</small></td>
       <td class="r"><button class="btn sm${tone === 'bad' ? '' : ' ghost'}" data-conn="${i}" data-do="test">${ico('play', 12)}Test</button><button class="btn sm ghost" data-conn="${i}" data-do="edit">Edit</button><button class="ib" data-conn="${i}" data-do="remove" aria-label="Remove ${esc(c.id)}">${ico('trash', 15)}</button></td></tr>`;
   }).join('')}</tbody></table></div>`
-    : `<div class="empty"><b>No actions yet</b>Add Home Assistant, a Matter bridge or a webhook, then turn it on for a tag.<br><button class="btn sm p" data-act="add-conn">${ico('plus', 14, 2)}Add an action</button></div>`}</section>
+    : `<div class="empty"><b>No actions yet</b>Add Home Assistant, a Matter bridge, a webhook or a phone alert, then turn it on for a tag.<br><button class="btn sm p" data-act="add-conn">${ico('plus', 14, 2)}Add an action</button></div>`}</section>
   <p class="page-note">Choose which tags run which actions on each tag’s page. A test sends a pretend tap (tap number 0) that only that action gets. Actions are kept in <span class="mono">knurgn.properties</span> on this computer, and their secrets in <span class="mono">knurgn-secrets.properties</span>.</p>
   </div>`;
   return shell('actions', crumb('Actions'), body);
@@ -567,28 +567,67 @@ function haYaml(secret, tag) {
 const CONN_FORM = {
   homeassistant: { title: 'Home Assistant', id: 'home-assistant', label: 'Home Assistant’s address', ph: 'http://192.168.1.50:8123', hint: 'Use its IP address, not homeassistant.local. It’s in Home Assistant under Settings → System → Network.' },
   matter: { title: 'Matter bridge', id: 'matter', label: 'The Matter bridge’s address', ph: 'http://127.0.0.1:5541/tap', hint: 'The bridge runs on this computer and puts your tags in Apple Home, Google Home or Alexa as buttons.' },
-  webhook: { title: 'webhook', id: 'web-service', label: 'The service’s webhook address', ph: 'https://maker.ifttt.com/trigger/…', hint: 'Works with IFTTT, Zapier, n8n, Node-RED or your own code. It must start with https://. Each tap is sent as signed JSON.' }
+  webhook: { title: 'webhook', id: 'web-service', label: 'The service’s webhook address', ph: 'https://maker.ifttt.com/trigger/…', hint: 'Works with IFTTT, Zapier, n8n, Node-RED or your own code. It must start with https://. Each tap is sent as signed JSON.' },
+  ntfy: { title: 'a phone alert', id: 'phone-alerts', label: 'ntfy server', ph: 'https://ntfy.sh', hint: 'ntfy.sh is free. Running your own? Use its address, like http://192.168.1.20:2586' }
 };
+// ntfy: what an alert looks like. The icon is an ntfy tag, which the app shows as an emoji.
+const NTFY_DEF = { title: 'Knura', message: '{name} was tapped at {time}', priority: 'default', tags: 'bell' };
+const NTFY_PRIO = [['min', 'Lowest, no sound'], ['low', 'Low'], ['default', 'Normal'], ['high', 'High'], ['urgent', 'Urgent, long buzz']];
+const NTFY_ICONS = [['bell', 'Bell', '🔔'], ['dog', 'Dog', '🐶'], ['seedling', 'Plant', '🌱'], ['mailbox', 'Mailbox', '📫'], ['coffee', 'Coffee', '☕'], ['house', 'House', '🏠'], ['package', 'Package', '📦'], ['pill', 'Pill', '💊']];
+const ntfyLook = c => ({ ...NTFY_DEF, ...((c && c.ntfy) || {}) });
+function ntfyFill(t) {
+  const now = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return String(t).replace(/\{name\}/g, 'Pantry').replace(/\{knot\}/g, 'pantry').replace(/\{time\}/g, now).replace(/\{phone\}/g, phones()[0] || 'a phone');
+}
+function ntfyCard(title, message, tags, prio) {
+  const em = (NTFY_ICONS.find(x => x[0] === tags) || [])[2] || '';
+  const p = prio === 'urgent' || prio === 'high' ? ' · ' + prio : '';
+  return `<div class="nt-card"><span class="src"><i></i>ntfy · now${p}</span><b>${esc((em ? em + ' ' : '') + (ntfyFill(title) || 'Knura'))}</b><span>${esc(ntfyFill(message))}</span></div>`;
+}
+function ntfyFields(c) {
+  const v = ntfyLook(c), tok = c && c.ntfy && c.ntfy.token === 'saved';
+  return `<div class="field"><label for="cu">ntfy server</label><input class="in mono" id="cu" value="${esc(c ? c.url : 'https://ntfy.sh')}" autocomplete="off" spellcheck="false"><span class="hint">${CONN_FORM.ntfy.hint}</span></div>
+    <div class="field"><label for="ct">Topic</label><input class="in mono" id="ct" placeholder="${c ? 'Saved and hidden. Leave empty to keep it' : 'Leave empty for a new random one'}" maxlength="64" autocomplete="off" spellcheck="false"><span class="hint">Works like a password: anyone who knows it can read your alerts. Knura makes a long random one for you.</span></div>
+    <details class="tok"${tok ? ' open' : ''}><summary>Locked topic? Add an access token</summary><div class="field" style="margin-top:8px"><input class="in mono" id="tk" placeholder="${tok ? 'A token is saved. Type a new one to change it' : 'tk_…'}" maxlength="70" autocomplete="off" spellcheck="false" aria-label="Access token">
+      ${tok ? '<label class="s12" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="tkx"> Remove the saved token</label>' : ''}<span class="hint">For your own ntfy server or a paid ntfy.sh account. Kept in the secrets file, never shown again.</span></div></details>
+    <div class="field"><label for="cti">Title</label><input class="in" id="cti" value="${esc(v.title)}" maxlength="80" data-pv></div>
+    <div class="field"><label for="cm">Message</label><input class="in" id="cm" value="${esc(v.message)}" maxlength="200" data-pv><div class="chips">${['{name}', '{time}', '{phone}', '{knot}'].map(x => `<button type="button" class="chip" data-ins="${x}">${x}</button>`).join('')}</div><span class="hint">{name} is the tag’s name, {phone} the paired phone that tapped</span></div>
+    <div class="g2f"><div class="field"><label for="cp">Priority</label><select class="in" id="cp" data-pv>${NTFY_PRIO.map(([k, l]) => `<option value="${k}"${v.priority === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+    <div class="field"><label for="cg">Icon</label><select class="in" id="cg" data-pv>${NTFY_ICONS.map(([k, l]) => `<option value="${k}"${v.tags === k ? ' selected' : ''}>${l}</option>`).join('')}${NTFY_ICONS.some(x => x[0] === v.tags) ? '' : `<option value="${esc(v.tags)}" selected>${esc(v.tags)}</option>`}</select></div></div>
+    <div class="nt-pv" aria-live="polite"><span class="lbl">On your phone</span><div id="pv">${ntfyCard(v.title, v.message, v.tags, v.priority)}</div><span class="lbl">Example for a tag called Pantry. Alerts carry the name, time and phone, never the tag’s ID or tap link.</span></div>`;
+}
+function ntfyPreview() {
+  const pv = $('pv'); if (!pv) return;
+  pv.innerHTML = ntfyCard($('cti').value, $('cm').value, $('cg').value, $('cp').value);
+}
 function connForm(type, c) {
   const f = CONN_FORM[Object.keys(CONN_FORM).find(k => k === type)];
   if (!f) return '';
   return `<form data-mform="conn" data-type="${type}">${dh(c ? 'Edit ' + esc(c.id) : 'Add ' + (type === 'webhook' ? 'a ' : '') + f.title)}<div class="db">
     <div class="field"><label for="cn">Name</label><input class="in mono" id="cn" maxlength="32" value="${esc(c ? c.id : f.id)}"${c ? ' readonly' : ''} autocomplete="off" spellcheck="false"></div>
-    <div class="field"><label for="cu">${f.label}</label><input class="in mono" id="cu" value="${esc(c ? c.url : '')}" placeholder="${f.ph}" autocomplete="off" spellcheck="false"><span class="hint">${f.hint}</span></div>
+    ${type === 'ntfy' ? ntfyFields(c) : `<div class="field"><label for="cu">${f.label}</label><input class="in mono" id="cu" value="${esc(c ? c.url : '')}" placeholder="${f.ph}" autocomplete="off" spellcheck="false"><span class="hint">${f.hint}</span></div>`}
     <div class="err" id="cerr" role="alert" hidden></div>
-    ${c ? `<div class="callout" style="background:var(--panel2)"><div><b style="font-weight:500">${c.type === 'homeassistant' ? 'Lost the webhook id?' : 'Lost the signing secret?'}</b><p class="s12">${c.type === 'homeassistant' ? 'Make a new one, then paste the automation into Home Assistant again. The old id stops working.' : 'Make a new one, then give it to the service again. The old one stops working.'}</p></div><button type="button" class="btn sm r2" data-act="new-secret">${ico('reset', 14)}Make a new one</button></div>` : ''}
-    </div><div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn p">${c ? 'Save' : 'Add'}</button></div></form>`;
+    ${c ? `<div class="callout" style="background:var(--panel2)"><div><b style="font-weight:500">${LOST[type][0]}</b><p class="s12">${LOST[type][1]}</p></div><button type="button" class="btn sm r2" data-act="new-secret">${ico('reset', 14)}Make a new one</button></div>` : ''}
+    </div><div class="df"><button type="button" class="btn" data-close>Cancel</button><button class="btn p">${c ? 'Save' : type === 'ntfy' ? 'Add and subscribe' : 'Add'}</button></div></form>`;
 }
+const LOST = {
+  homeassistant: ['Lost the webhook id?', 'Make a new one, then paste the automation into Home Assistant again. The old id stops working.'],
+  matter: ['Lost the signing secret?', 'Make a new one, then give it to the service again. The old one stops working.'],
+  webhook: ['Lost the signing secret?', 'Make a new one, then give it to the service again. The old one stops working.'],
+  ntfy: ['Need to subscribe another phone?', 'The topic stays hidden, so make a new one and subscribe every phone to it again. The old topic stops getting alerts.']
+};
 let editing = null;
 function addConnModal() {
   editing = null;
-  dialog(`${dh('Add an action')}<div class="db"><div class="kinds">
+  dialog(`${dh('Add an action')}<div class="db"><div class="kinds two">
     <button class="kind" data-kind="homeassistant"><span class="ti">${ico('house', 14)}</span><b>Home Assistant</b><small>Run an automation when a tag is tapped</small></button>
     <button class="kind" data-kind="matter"><span class="ti">${ico('matter', 14)}</span><b>Matter</b><small>Tags as buttons in Apple Home or Google Home</small></button>
-    <button class="kind" data-kind="webhook"><span class="ti">${ico('link', 14)}</span><b>Webhook</b><small>Send each tap to another service</small></button></div></div>`, { wide: true });
+    <button class="kind" data-kind="webhook"><span class="ti">${ico('link', 14)}</span><b>Webhook</b><small>Send each tap to another service</small></button>
+    <button class="kind" data-kind="ntfy"><span class="ti">${ico('bell', 14)}</span><b>Phone alert</b><small>A notification on your phone, with the free ntfy app</small></button></div></div>`, { wide: true });
 }
 // After adding (or making a new secret): what to do with the secret, shown only now.
-function secretModal(c, secret) {
+function secretModal(c, secret, sub) {
+  if (c.type === 'ntfy') return subscribeModal(c, secret, sub);
   if (c.type === 'homeassistant') {
     const yaml = haYaml(secret);
     return dialog(`${dh('Add this automation in Home Assistant')}<div class="db">
@@ -600,13 +639,26 @@ function secretModal(c, secret) {
     <div class="code"><span>${esc(secret)}</span></div></div>
     <div class="df"><button class="btn" data-copy-text="s">${ico('copy', 14)}Copy</button><button class="btn p" data-close>Done</button></div>`, { mount: box => box.querySelector('[data-copy-text]').addEventListener('click', () => copy(secret, 'Secret')) });
 }
+// ntfy: subscribe on the phone. The topic is shown only now, like other secrets.
+function subscribeModal(c, topic, sub) {
+  sub = sub || {};
+  const other = sub.server && sub.server !== 'ntfy.sh', qr = qrSvg(sub.qr, 'Code for subscribing in the ntfy app', 148);
+  dialog(`${dh('Subscribe on your phone')}<div class="db"><div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap">${qr ? `<div class="qr" style="flex:none">${qr}</div>` : ''}
+    <ol style="flex:1 1 220px;min-width:0"><li>Install the free <b>ntfy</b> app on your phone (Android or iPhone).</li><li>On Android, scan this code with the camera. On iPhone, open the app, tap <b>+</b> and type the topic below${other ? ', with <b>Use another server</b> set to <span class="mono">' + esc(sub.server) + '</span>' : ''}.</li><li>Send a test. Your phone should buzz in a few seconds.</li></ol></div>
+    <div class="code"><span>${esc(topic)}</span><button class="ib" data-copy-text="topic" aria-label="Copy the topic">${ico('copy', 14)}</button></div>
+    <p class="s12 muted" style="margin:0">Shown only now. Anyone who knows the topic can read your alerts, so keep it to yourself.</p></div>
+    <div class="df"><button class="btn" data-act="test-new" style="margin-right:auto">${ico('play', 12)}Send a test</button><button class="btn p" data-close>Done</button></div>`, { wide: true, mount: box => {
+    box.querySelector('[data-copy-text]').addEventListener('click', () => copy(topic, 'Topic'));
+    box.querySelector('[data-act="test-new"]').addEventListener('click', e => { e.stopPropagation(); testConn(c); });
+  } });
+}
 async function testConn(c) {
   toast('Sending a test to ' + c.id + '…');
   const r = await api('POST', `/v1/connections/${c.type}/${c.id}/test`);
   if (!r.ok) return toast(why(r));
   const cn = await api('GET', '/v1/connections'); if (cn.ok) S.conns = cn.json.connections;
   render();
-  toast(r.json.result === 'delivered' ? c.id + ' got the test' + (c.type === 'homeassistant' ? '. Check Home Assistant.' : '.') : c.id + ' didn’t get it' + (r.json.detail ? ': ' + plain(r.json.detail) : ''));
+  toast(r.json.result === 'delivered' ? c.id + ' got the test' + (c.type === 'homeassistant' ? '. Check Home Assistant.' : c.type === 'ntfy' ? '. Did your phone buzz?' : '.') : c.id + ' didn’t get it' + (r.json.detail ? ': ' + plain(r.json.detail) : ''));
 }
 function removeConn(c) {
   if ((c.usedBy || []).length) {
@@ -1073,7 +1125,7 @@ async function act(what, b) {
       return confirmBox('Make a new one?', 'Whatever uses the old one stops working until you update it.', 'Make a new one', async () => {
         const r = await api('POST', `/v1/connections/${c.type}/${c.id}/secret`);
         if (!r.ok) return toast(why(r));
-        secretModal(c, r.json.secret);
+        secretModal(c, r.json.secret, r.json.subscribe);
       });
     }
     case 'signout': await api('DELETE', '/v1/session'); S.session.signedIn = false; S.screen = 'signin'; clearInterval(pollT); render(); return;
@@ -1087,6 +1139,8 @@ document.addEventListener('click', async e => {
     const close = e.target.closest('[data-close]');
     if (close) { closeLayer(); return; }
     const way = e.target.closest('[data-way]'); if (way) return addTagModal(way.dataset.way === 'phone' ? 'phone' : 'usb');
+    const ins = e.target.closest('[data-ins]');
+    if (ins) { const m = $('cm'), x = ['{name}', '{time}', '{phone}', '{knot}'].find(v => v === ins.dataset.ins); if (m && x) { m.value = (m.value + (/\s$|^$/.test(m.value) ? '' : ' ') + x).slice(0, 200); m.focus(); ntfyPreview(); } return; }
     const kind = e.target.closest('[data-kind]'); if (kind) { const box = layer().querySelector('.dialog'); box.innerHTML = connForm(kind.dataset.kind); const i = box.querySelector('#cu'); i && i.focus(); return; }
     const pick = e.target.closest('[data-pick]');
     if (pick) { const t = curTag(), p = ICONS.find(x => x[0] === pick.dataset.pick); if (t && p && await putLabel(t, t.label, p[0])) { closeLayer(); render(); toast('Icon changed'); } return; }
@@ -1099,7 +1153,7 @@ document.addEventListener('click', async e => {
   if (b.dataset.conn) {
     const c = S.conns[Math.trunc(+b.dataset.conn)]; if (!c) return; // only connectors knurd listed
     const what = ['test', 'edit', 'remove'].find(x => x === b.dataset.do);
-    if (what === 'edit') { editing = c; return dialog(connForm(c.type, c)); }
+    if (what === 'edit') { editing = c; return dialog(connForm(c.type, c), { wide: c.type === 'ntfy' }); }
     return what === 'test' ? testConn(c) : what === 'remove' ? removeConn(c) : undefined;
   }
   if (b.dataset.phone) { const n = phones()[Math.trunc(+b.dataset.phone)]; return n ? removePhone(n) : undefined; }
@@ -1153,6 +1207,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'lq') { S.logQ = e.target.value; return render(); }
   if (e.target.id === 'q') { S.q = e.target.value; return render(); }
+  if (e.target.matches && e.target.matches('[data-pv]')) return ntfyPreview();
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
@@ -1177,15 +1232,25 @@ document.addEventListener('submit', async e => {
     const id = slug($('cn').value), url = $('cu').value.trim(), err = $('cerr');
     const fail = msg => { err.hidden = false; err.textContent = msg; };
     if (!id) return fail('Give it a name, like living-room.');
-    if (!url) return fail('Add the address first.');
+    if (!url && type !== 'ntfy') return fail('Add the address first.');
     const existing = connBy(type, id), isEdit = $('cn').readOnly;
     if (existing && !isEdit) return fail('There’s already an action called ' + id + '. Pick another name.');
-    const r = await api('PUT', `/v1/connections/${type}/${id}`, { url });
+    const body = { url };
+    if (type === 'ntfy') {
+      const topic = $('ct').value.trim(), token = $('tk').value.trim(), drop = $('tkx') && $('tkx').checked;
+      if (topic && !/^[A-Za-z0-9_-]{16,64}$/.test(topic) && !token) return fail('A topic is 16 to 64 letters, digits, - or _. Leave it empty for a random one.');
+      if (token && !/^tk_[A-Za-z0-9]{8,64}$/.test(token)) return fail('An ntfy access token starts with tk_.');
+      const look = { title: $('cti').value.trim(), message: $('cm').value.trim(), priority: $('cp').value, tags: $('cg').value };
+      Object.keys(look).forEach(k => { body[k] = look[k] === NTFY_DEF[k] ? '' : look[k]; }); // the default needs no line in the file
+      if (topic) body.topic = topic;
+      if (token) body.token = token; else if (drop) body.token = '';
+    }
+    const r = await api('PUT', `/v1/connections/${type}/${id}`, body);
     if (!r.ok) return fail(why(r));
     const cn = await api('GET', '/v1/connections'); if (cn.ok) S.conns = cn.json.connections;
     closeLayer(); render();
     const c = connBy(type, id) || { type, id };
-    if (r.json.secret) return secretModal(c, r.json.secret);
+    if (r.json.secret) return secretModal(c, r.json.secret, r.json.subscribe);
     return toast('Saved ' + id);
   }
   if (m === 'url') {

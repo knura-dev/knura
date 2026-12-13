@@ -4,17 +4,19 @@
 "use strict";
 (() => {
   const STEPS = ["Pair with your account", "Add what taps can do", "Try a tap"];
-  const KIND = { homeassistant: "Home Assistant", matter: "Matter bridge", webhook: "Webhook" };
-  const BLURB = { homeassistant: "Start an automation", matter: "Apple Home, Google Home, Alexa", webhook: "Zapier, Sheets, your own server" };
+  const KIND = { homeassistant: "Home Assistant", matter: "Matter bridge", webhook: "Webhook", ntfy: "Phone alert" };
+  const BLURB = { homeassistant: "Start an automation", matter: "Apple Home, Google Home, Alexa", webhook: "Zapier, Sheets, your own server", ntfy: "A notification on your phone, with ntfy" };
   const ICON = {
     homeassistant: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
     matter: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4"/></svg>',
-    webhook: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>'
+    webhook: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+    ntfy: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>'
   };
   const DEF = {
     homeassistant: { id: "living-room", url: "", hookid: "" },
     matter: { id: "matter-home", url: "http://127.0.0.1:5541/tap" },
-    webhook: { id: "", url: "" }
+    webhook: { id: "", url: "" },
+    ntfy: { id: "phone-alerts", url: "https://ntfy.sh" }
   };
   const DOCS = "https://docs.knura.io";
 
@@ -121,11 +123,15 @@
       : k === "matter" ? `<label class="fl" for="f-url">Matter bridge address</label><input class="in" id="f-url" value="${esc(f.url)}" autocomplete="off">
       <p class="help">knurgn-matter on this computer. A shared secret is made for you; copy it into knurgn-matter's settings.</p>
       <div class="card sunk" style="margin:14px 0 0"><div class="row wrap"><div style="flex:1;min-width:200px"><h2>Matter bridge guide</h2><p class="help" style="margin-top:2px">Setting up knurgn-matter and adding its sensors to Apple Home, Google Home or Alexa, with an example settings file.</p></div><div class="row wrap" style="gap:8px"><a class="btn" href="${DOCS}/actions/matter" target="_blank" rel="noopener noreferrer">Open the guide</a><a class="btn ghost" href="${DOCS}/reference/knurgn-matter-properties" target="_blank" rel="noopener noreferrer">Example settings</a></div></div></div>`
+      : k === "ntfy" ? `<label class="fl" for="f-url">ntfy server</label><input class="in" id="f-url" value="${esc(f.url)}" autocomplete="off">
+      <p class="help">ntfy.sh is free. A long random topic is made for you; subscribe to it in the ntfy app on your phone. Alerts carry the tag's name and the time, never its ID or tap link.</p>
+      <div class="card sunk" style="margin:14px 0 0"><div class="row wrap"><div style="flex:1;min-width:200px"><h2>Phone alerts guide</h2><p class="help" style="margin-top:2px">Changing the title, message, priority and icon, locked topics, and running your own ntfy server.</p></div><a class="btn" href="${DOCS}/actions/ntfy" target="_blank" rel="noopener noreferrer">Open the guide</a></div></div>`
       : `<label class="fl" for="f-url">Address to POST to</label><input class="in" id="f-url" value="${esc(f.url)}" placeholder="https://hooks.example.com/knura" autocomplete="off">
       <p class="help">https:// for anything outside your home. Each tap is signed the Standard Webhooks way; a <span class="mono">whsec_</span> secret is made for you.</p>
       <div class="card sunk" style="margin:14px 0 0"><div class="row wrap"><div style="flex:1;min-width:200px"><h2>Webhook examples</h2><p class="help" style="margin-top:2px">What each tap sends, and example code for checking the signature on your server.</p></div><div class="row wrap" style="gap:8px"><a class="btn" href="${DOCS}/actions/webhooks" target="_blank" rel="noopener noreferrer">Open the guide</a><a class="btn ghost" href="${DOCS}/actions/check-a-webhook-signature" target="_blank" rel="noopener noreferrer">Check a signature</a></div></div></div>`;
-    const secret = s.secret ? `<div class="card" style="border-color:var(--ok)"><h2>Copy ${esc(s.secret.id)}'s signing secret now</h2>
-      <p class="help">${s.secret.type === "matter" ? "Put it in knurgn-matter's settings." : "Your server uses it to check each tap's signature."} It's saved on this computer, but this page won't show it again.</p>
+    const ntfy = s.secret && s.secret.type === "ntfy";
+    const secret = s.secret ? `<div class="card" style="border-color:var(--ok)"><h2>${ntfy ? "Subscribe to " + esc(s.secret.id) + "'s topic now" : "Copy " + esc(s.secret.id) + "'s signing secret now"}</h2>
+      <p class="help">${ntfy ? "In the ntfy app, tap +, and type this topic. Anyone who knows it can read your alerts, so keep it to yourself." : s.secret.type === "matter" ? "Put it in knurgn-matter's settings." : "Your server uses it to check each tap's signature."} It's saved on this computer, but this page won't show it again.</p>
       <div class="secret"><code id="secret-text">${esc(s.secret.value)}</code><button class="btn" id="copy-secret">Copy</button><button class="btn ghost" id="done-secret">Done</button></div></div>` : "";
     return `<h1>Add what taps can do</h1><p class="lead">A <b>connector</b> is something a verified tap can start. Add one or more; then on your dashboard, each tag's <b>When it's tapped</b> lists them by name.</p>
     ${secret}
@@ -315,7 +321,7 @@
       case "addc": {
         const f = s.form, type = s.add;
         let url = f.url;
-        if (!/^[a-z]+:\/\//i.test(url)) url = (type === "webhook" ? "https://" : "http://") + url;
+        if (!/^[a-z]+:\/\//i.test(url)) url = (type === "webhook" || type === "ntfy" ? "https://" : "http://") + url;
         act("add", async () => {
           const r = await api("POST", "/api/connectors", { type, id: f.id, url, secret: type === "homeassistant" ? f.hookid : null });
           s.secret = type !== "homeassistant" && r.secret ? { id: f.id, type, value: r.secret } : null;

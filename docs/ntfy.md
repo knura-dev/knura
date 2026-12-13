@@ -22,6 +22,20 @@ only taps that knurd has checked and never seen before send an alert.
 - **Your knurd has the ntfy connector.** It's in releases after v0.7.0.
 - Run the commands below in your settings folder, where `knurd.properties` is.
 
+## The easy way: the dashboard or setup page
+
+On the self-hosted dashboard, go to **Actions → Add an action → Phone alert**. Knura fills in
+ntfy.sh, makes a long random topic, and shows a QR code: scan it with your Android phone's camera
+(or, on iPhone, tap **+** in the ntfy app and type the topic), then press **Send a test**. You can
+change the title, message, priority and icon there with a live preview, and add an access token
+for a locked topic. The setup page's step 6 offers **Send me a phone alert** too, and so does
+knura-link's setup page for a hosted account's home link.
+
+The topic is shown only once. To subscribe another phone later, open the alert's **Edit** and
+press **Make a new one**, then subscribe every phone to the new topic.
+
+The rest of this page does the same by hand, in the settings files.
+
 ## 1. Pick a topic and subscribe
 
 A **topic** is the channel your alerts go to. On ntfy.sh anyone who knows a topic can read its

@@ -304,15 +304,27 @@ taps are kept, in memory.
 | Request | Body | What it does |
 | --- | --- | --- |
 | `GET /v1/connections` | | `{"connections":[{"type":"webhook","id":"ifttt","url":"https://...","usedBy":["04DE5F1EACC040"],"last":null}]}` |
-| `PUT /v1/connections/<type>/<id>` | `{"url":"https://..."}` | Adds the connector, or changes its address. |
+| `PUT /v1/connections/<type>/<id>` | `{"url":"https://..."}` (ntfy takes more, below) | Adds the connector, or changes its address. |
 | `DELETE /v1/connections/<type>/<id>` | | Removes it and its secret. 409 while a tag still uses it. |
 | `POST /v1/connections/<type>/<id>/secret` | | Replaces its secret with a new one, shown once as `"secret"`. The old one stops working at once. |
 | `POST /v1/connections/<type>/<id>/test` | | Sends one test event to just this connector, once, and waits: `{"id":"ifttt","result":"delivered","detail":"HTTP 204"}`. `result` is `delivered`, `refused` or `failed`. |
 
-`<type>` is `webhook`, `homeassistant` or `matter`. A new connector gets a fresh secret, which the
-answer shows **once** as `"secret"`: a `whsec_` signing secret, or a 48-character Home Assistant
-webhook id to paste into the automation. Changing the address keeps the secret, and the answer
-has `"secret":null`.
+`<type>` is `webhook`, `homeassistant`, `matter` or `ntfy`. A new connector gets a fresh secret,
+which the answer shows **once** as `"secret"`: a `whsec_` signing secret, a 48-character Home
+Assistant webhook id to paste into the automation, or an ntfy topic (`knura-` and 20 random
+letters and digits). Changing the address keeps the secret, and the answer has `"secret":null`.
+
+**ntfy phone alerts** ([ntfy.md](ntfy.md)) take more fields in the `PUT` body, all optional:
+`url` (the server only; empty means `https://ntfy.sh`), `topic` (your own topic instead of a
+random one), `token` (a `tk_` access token for a locked topic; `""` takes it away), and the look:
+`title`, `message`, `priority` and `tags` (`""` goes back to the default). Fields left out stay as
+they are. When the topic is new or changed, the answer also has `"subscribe"`:
+`{"app":"ntfy://ntfy.sh/knura-...?display=Knura","web":"https://ntfy.sh/knura-...","server":"ntfy.sh","qr":[...]}`,
+where `app` is the ntfy app's own link (the Android camera opens it), `web` the topic's page, and
+`qr` the rows of a QR code for `app`, `"1"` for dark. `POST .../secret` makes a new topic and
+answers the same way. In `GET /v1/connections` an ntfy connector also has `"ntfy"`, with the look
+settings that aren't the default and `"token":"saved"` when a token is kept. The topic and token
+themselves are never shown again.
 
 `last` is how the connector's latest action ended since knurd started, from a tap or a test, or
 null: `{"time":"2026-11-02T07:13:00Z","result":"delivered","detail":"HTTP 204","test":false}`.

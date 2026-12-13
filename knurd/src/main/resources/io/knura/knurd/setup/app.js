@@ -69,7 +69,7 @@ let S = {
   priorKit: null, words: [], fileDone: false, sheetDone: false, c2: '', c5: '', redoBackup: false,
   dev: null, phoneName: 'my-phone', pair: null, reachMode: 'ts', ts: null, haDo: 'notify', haLight: 'light.living_room', funnelFix: null, ownurl: '', tapIssue: null,
   tagSince: null, tag: null, tagname: 'Front door', tagicon: 'door', tapped: false,
-  act: null, actUrl: '', secret: null, connId: null, tested: false,
+  act: null, actUrl: '', secret: null, sub: null, connId: null, tested: false,
 };
 let timers = [], seen = new Set(), dir = 'fwd', lastKey = null;
 const store = {
@@ -296,12 +296,12 @@ ${S.dev === 'phone' ? errLine() : ''}`;
 function phoneSlug(v) {
   return String(v).toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+|-+$/g, '').slice(0, 32);
 }
-function qrSvg(rows) {
+function qrSvg(rows, label = 'Pairing code for the Knura app') {
   if (!Array.isArray(rows) || !rows.length || !rows.every(r => typeof r === 'string' && /^[01]+$/.test(r) && r.length === rows.length)) return '';
   const n = rows.length, q = 4;
   let d = '';
   rows.forEach((row, y) => { for (let x = 0; x < n; x++) if (row[x] === '1') d += `M${x + q} ${y + q}h1v1h-1z`; });
-  return `<svg class="qr" viewBox="0 0 ${n + 2 * q} ${n + 2 * q}" shape-rendering="crispEdges" role="img" aria-label="Pairing code for the Knura app"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
+  return `<svg class="qr" viewBox="0 0 ${n + 2 * q} ${n + 2 * q}" shape-rendering="crispEdges" role="img" aria-label="${esc(label)}"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`;
 }
 function pairBox() {
   const p = S.pair;
@@ -380,19 +380,20 @@ ${S.tapped ? `<div class="panel"><div class="listen" style="min-height:180px">
 ${errLine()}`;
 }
 
-const CHOICES = { start: ['new', 'restore', 'hosted'], dev: ['phone', 'reader'], act: ['ha', 'matter', 'web', 'none'], reachMode: ['ts', 'own'], haDo: ['notify', 'light'] };
+const CHOICES = { start: ['new', 'restore', 'hosted'], dev: ['phone', 'reader'], act: ['ntfy', 'ha', 'matter', 'web', 'none'], reachMode: ['ts', 'own'], haDo: ['notify', 'light'] };
 const TAP_ISSUES = {
   rejected: '<b>A tap arrived, but Knura couldn\u2019t check it.</b> The tag was set up with a different master key, maybe from an older Knura. Set it up again with <code>knurctl provision</code> (use <code>knurctl reset</code> first if it belongs to an old setup you still have).',
   replay: '<b>That link was already used.</b> Each tap makes a new link that works once. Tap the tag again instead of reloading the page on your phone.',
   malformed: '<b>Something opened your tap page with a broken link.</b> Tap the tag itself, not a copied link.',
 };
-const TYPE_OF = { ha: 'homeassistant', web: 'webhook', matter: 'matter' };
-const ID_OF = { ha: 'home-assistant', web: 'web-service', matter: 'matter' };
+const TYPE_OF = { ha: 'homeassistant', web: 'webhook', matter: 'matter', ntfy: 'ntfy' };
+const ID_OF = { ha: 'home-assistant', web: 'web-service', matter: 'matter', ntfy: 'phone-alerts' };
 function s6() {
   const tn = esc(S.tagname || 'your tag');
   return `
 ${head(6, `Make ${tn} do something`, 'Pick what happens when it’s tapped. You can add more later.')}
 <div class="g2" role="radiogroup" aria-label="What happens on a tap">
+  <div class="span2">${opt('act', 'ntfy', 'bell', 'Send me a phone alert', 'A notification on your phone with the free ntfy app. Nothing else to set up.', 'Easiest')}</div>
   ${opt('act', 'ha', 'ha', 'Home Assistant', 'Turn on lights, start a scene, send a notification.')}
   ${opt('act', 'matter', 'matter', 'Google Home, Apple Home or Alexa', 'Through the Knura Matter bridge.')}
   ${opt('act', 'web', 'web', 'A web service', 'IFTTT, Zapier, Node-RED or your own code.')}
@@ -402,8 +403,36 @@ ${S.act && S.act !== 'none' ? actPanel() : ''}
 ${errLine()}
 ${S.act && S.act !== 'none' ? `<p class="small muted row" style="gap:8px;align-items:flex-start">${ico('lock', 14)}<span>Don’t use taps for locks, garage doors or alarms yet. A tap proves the tag is real, not who tapped it.</span></p>` : ''}`;
 }
+// The ntfy choice: nothing to type unless you run your own server. Subscribing is the only step.
+function ntfyPanel() {
+  const own = !/^https:\/\/ntfy\.sh\/?$/i.test(S.actUrl || 'https://ntfy.sh');
+  if (!S.connId) return `
+<div class="panel pb stack"><p class="small fg2" style="margin:0">Knura makes a private topic on ${own ? 'your ntfy server, <b>' + esc(bareUrl(S.actUrl)) + '</b>,' : '<b>ntfy.sh</b>, a free notification service,'} and sends it ${esc(S.tagname || 'your tag')}’s name and the time of each tap. Never its ID or tap link.</p>
+  <details${own ? ' open' : ''}><summary class="small">Running your own ntfy server?</summary><div style="margin-top:8px"><label class="fl" for="actUrl">Its address</label><input id="actUrl" class="in mono" data-in="actUrl" placeholder="https://ntfy.sh" value="${esc(S.actUrl)}" spellcheck="false"><p class="help">Like http://192.168.1.20:2586. Leave it empty for ntfy.sh. More settings, like a locked topic, are on the dashboard.</p></div></details>
+  <div class="row"><span class="sp"></span><button class="btn primary" data-act="connect" ${S.busy ? 'disabled' : ''}>${S.busy ? '<span class="spin"></span>' : ''} Make my topic</button></div></div>`;
+  const sub = S.sub || {}, qr = qrSvg(sub.qr, 'Code for subscribing in the ntfy app');
+  const other = sub.server && sub.server !== 'ntfy.sh';
+  const now = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const saved = S.connections.find(x => x.type === 'ntfy' && x.id === S.connId), look = (saved && saved.ntfy) || {};
+  const said = String(look.message || '{name} was tapped at {time}').replace(/\{name\}/g, S.tagname || 'Kitchen').replace(/\{knot\}/g, 'kitchen').replace(/\{time\}/g, now).replace(/\{phone\}/g, 'a phone');
+  const subscribe = S.secret ? `<div class="pb"><div class="row wrap" style="gap:16px;align-items:flex-start">${qr}
+    <ol class="small fg2" style="flex:1 1 220px;min-width:0;margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px"><li>Install the free <b>ntfy</b> app on your phone (Android or iPhone).</li><li>On Android, scan this code with the camera. On iPhone, open the app, tap <b>+</b> and type the topic below${other ? ', with <b>Use another server</b> set to <span class="mono">' + esc(sub.server) + '</span>' : ''}.</li><li>Send a test below. Your phone should buzz in a few seconds.</li></ol></div>
+    <div class="codebox" style="margin-top:12px"><pre id="topic">${esc(S.secret)}</pre><button class="btn" data-copy="topic">${ico('copy', 14)} Copy</button></div>
+    <p class="help">Shown only now. Anyone who knows the topic can read your alerts, so keep it to yourself.</p></div>`
+    : `<div class="pb stack"><p class="small fg2" style="margin:0">This phone alert already existed, so its topic was shown when you first made it, and phones you subscribed then still get alerts. Adding a new phone? Make a new topic and subscribe every phone to it.</p><div class="row"><button class="btn" data-act="newsecret" ${S.busy ? 'disabled' : ''}>${ico('reset', 14)} Make a new topic</button></div></div>`;
+  return `
+<div class="panel${an('connntfy')}">
+  <div class="ph"><span class="st ok">${ico('check', 12, 3)}</span><div style="flex:1;min-width:180px"><h2>Subscribe on your phone</h2><p class="mono s12 muted" style="overflow-wrap:anywhere">${esc(bareUrl(S.actUrl || 'https://ntfy.sh'))}</p></div><span class="pill">${esc(S.tagname)} uses it</span></div>
+  ${subscribe}
+  <div class="pb"><div class="fl">What the alert says</div><div class="note">${ico('bell', 16)}<div><b>${esc(look.title || 'Knura')}</b><br><span class="small fg2">${esc(said)}</span></div></div><p class="help">Change the words, priority and icon later on the dashboard, under Actions.</p></div>
+  <div class="result"><span style="color:${S.tested ? 'var(--ok)' : 'var(--muted)'};display:flex">${ico(S.tested ? 'check' : 'bolt', 16, 2)}</span><div class="t"><b>${S.tested ? 'Test alert sent' : 'Send a pretend tap to check it all works'}</b>${S.tested ? `<p class="small muted">Did your phone buzz? If not, check the topic in the ntfy app matches. Tap ${esc(S.tagname)} for real any time.</p>` : ''}</div>
+  <button class="btn${S.tested ? '' : ' primary'}" data-act="test">${ico('bolt', 14)} ${S.tested ? 'Send another test' : 'Send a test'}</button></div>
+</div>`;
+}
+const bareUrl = u => String(u || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
 function actPanel() {
   const a = S.act;
+  if (a === 'ntfy') return ntfyPanel();
   const label = a === 'ha' ? 'Home Assistant’s address' : a === 'web' ? 'The service’s webhook address' : 'The Matter bridge’s address';
   const ph = a === 'ha' ? 'http://192.168.1.50:8123' : a === 'web' ? 'https://maker.ifttt.com/trigger/…' : 'http://127.0.0.1:5541/tap';
   const hint = a === 'ha' ? 'Use its IP address, not homeassistant.local. You’ll find it in Home Assistant under Settings → System → Network.'
@@ -640,12 +669,13 @@ function resumeAt() {
 
 async function connect() {
   const a = S.act, url = S.actUrl.trim();
-  if (!url) { S.err = 'Add the address first.'; render(); return; }
+  if (!url && a !== 'ntfy') { S.err = 'Add the address first.'; render(); return; }
   S.busy = true; S.err = ''; render();
   const id = ID_OF[a], type = TYPE_OF[a];
   const r = await api('PUT', `/v1/connections/${type}/${id}`, { url });
   if (!r.ok) { S.busy = false; S.err = why(r); render(); return; }
-  S.secret = r.json.secret;
+  S.secret = r.json.secret; S.sub = r.json.subscribe || null;
+  if (a === 'ntfy' && !url) S.actUrl = 'https://ntfy.sh';
   const t = S.tags.find(x => x.uid === S.tag);
   const ids = Array.from(new Set([...(t && t.actions) || [], id]));
   const r2 = await api('PUT', `/v1/tags/${S.tag}/actions`, { actions: ids.join(',') });
@@ -670,7 +700,7 @@ document.addEventListener('click', async e => {
     const f = t.dataset.set, v = CHOICES[f] && CHOICES[f].find(c => c === t.dataset.val);
     if (!v || S[f] === v) return;
     S[f] = v; S.err = '';
-    if (f === 'act') { S.connId = null; S.secret = null; S.tested = false; S.actUrl = ''; const c = S.connections.find(x => x.type === TYPE_OF[v] && x.id === ID_OF[v]); if (c) S.actUrl = c.url; }
+    if (f === 'act') { S.connId = null; S.secret = null; S.sub = null; S.tested = false; S.actUrl = ''; const c = S.connections.find(x => x.type === TYPE_OF[v] && x.id === ID_OF[v]); if (c) S.actUrl = c.url; }
     if (f === 'dev') { clearTimers(); watchPhones(); }
     render(); return;
   }
@@ -719,12 +749,13 @@ document.addEventListener('click', async e => {
       render(); break;
     }
     case 'newsecret': {
-      if (S.secret && !t.dataset.sure) { ask('Make a new webhook id?', 'The automation using the old one stops working until you paste the new one.', 'Make a new one', () => { t.dataset.sure = '1'; t.click(); }); break; }
+      const nt = S.act === 'ntfy';
+      if ((S.secret || nt) && !t.dataset.sure) { ask(nt ? 'Make a new topic?' : 'Make a new webhook id?', nt ? 'Phones subscribed to the old topic stop getting alerts until you subscribe them to the new one.' : 'The automation using the old one stops working until you paste the new one.', 'Make a new one', () => { t.dataset.sure = '1'; t.click(); }); break; }
       S.busy = true; S.err = ''; render();
       const r = await api('POST', `/v1/connections/${TYPE_OF[S.act]}/${S.connId}/secret`);
       S.busy = false;
       if (!r.ok) { S.err = why(r); render(); break; }
-      S.secret = r.json.secret; S.tested = false; toast('New webhook id made. Copy the automation again.'); render(); break;
+      S.secret = r.json.secret; S.sub = r.json.subscribe || null; S.tested = false; toast(nt ? 'New topic made. Subscribe your phones to it.' : 'New webhook id made. Copy the automation again.'); render(); break;
     }
     case 'usets': if (S.ts && S.ts.url) saveUrl(S.ts.url); break;
     case 'saveurl': if (S.ownurl.trim()) saveUrl(S.ownurl.trim()); else { S.err = 'Add the address first.'; render(); } break;
