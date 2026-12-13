@@ -41,7 +41,7 @@ import java.util.regex.Pattern;
  * <p>Like webhooks, the server address must use HTTPS unless it is this computer or a private
  * network address written as numbers, and redirects are never followed.
  */
-public final class NtfyConnector implements Connector {
+public final class NtfyConnector implements Connector, Alerting {
     /** Shortest topic accepted when no access token locks it. */
     static final int MIN_OPEN_TOPIC = 16;
     static final int MAX_TITLE = 80;
@@ -115,6 +115,23 @@ public final class NtfyConnector implements Connector {
 
     @Override
     public Delivery deliver(TapEvent event, Duration timeout) {
+        return publish(body(event), timeout);
+    }
+
+    /**
+     * Sends one of knurd's own alerts with this connector's server, topic and token. Its look
+     * (title, message, priority, tags) comes from the alert, not from this connector's settings.
+     */
+    @Override
+    public Delivery alert(Alert alert, Duration timeout) {
+        if (!PRIORITIES.containsKey(alert.priority())) {
+            throw new IllegalArgumentException("unknown priority " + alert.priority());
+        }
+        return publish(json(plain(alert.title(), MAX_TITLE), plain(alert.message(), MAX_MESSAGE), alert.priority(),
+                alert.tags()), timeout);
+    }
+
+    private Delivery publish(String body, Duration timeout) {
         HttpRequest.Builder request = HttpRequest.newBuilder(publish)
                 .timeout(timeout)
                 .header("Content-Type", "application/json")
@@ -122,7 +139,7 @@ public final class NtfyConnector implements Connector {
         if (token != null) {
             request.header("Authorization", "Bearer " + new String(token.value(), StandardCharsets.US_ASCII));
         }
-        return WebhookConnector.send(http, request.POST(HttpRequest.BodyPublishers.ofString(body(event))).build());
+        return WebhookConnector.send(http, request.POST(HttpRequest.BodyPublishers.ofString(body)).build());
     }
 
     /** The JSON body ntfy publishes. A test from the dashboard (counter 0) says so in the message. */
@@ -132,15 +149,19 @@ public final class NtfyConnector implements Connector {
         if (event.counter() == 0) {
             message = "Test: " + message;
         }
+        return json(title, message, look.priority(), look.tags());
+    }
+
+    private String json(String title, String message, String priority, List<String> tags) {
         StringBuilder json = new StringBuilder("{\"topic\":")
                 .append(WebhookConnector.quote(new String(topic.value(), StandardCharsets.US_ASCII)))
                 .append(",\"title\":").append(WebhookConnector.quote(title))
                 .append(",\"message\":").append(WebhookConnector.quote(message))
-                .append(",\"priority\":").append(PRIORITIES.get(look.priority()));
-        if (!look.tags().isEmpty()) {
+                .append(",\"priority\":").append(PRIORITIES.get(priority));
+        if (!tags.isEmpty()) {
             json.append(",\"tags\":[");
-            for (int i = 0; i < look.tags().size(); i++) {
-                json.append(i == 0 ? "" : ",").append(WebhookConnector.quote(look.tags().get(i)));
+            for (int i = 0; i < tags.size(); i++) {
+                json.append(i == 0 ? "" : ",").append(WebhookConnector.quote(tags.get(i)));
             }
             json.append(']');
         }
@@ -166,7 +187,12 @@ public final class NtfyConnector implements Connector {
             m.appendReplacement(out, Matcher.quoteReplacement(value));
         }
         m.appendTail(out);
-        String plain = out.toString().codePoints()
+        return plain(out.toString(), max);
+    }
+
+    /** {@code text} without control characters, trimmed and cut to {@code max} characters. */
+    static String plain(String text, int max) {
+        String plain = text.codePoints()
                 .filter(c -> c >= 0x20 && c != 0x7f && !(c >= 0x80 && c < 0xa0))
                 .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
                 .toString().strip();

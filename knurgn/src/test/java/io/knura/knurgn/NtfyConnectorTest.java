@@ -47,6 +47,18 @@ class NtfyConnectorTest {
     }
 
     @Test
+    void sendsKnurdsOwnAlertsWithTheirOwnLook() throws Exception {
+        try (Receiver receiver = new Receiver(call -> 200)) {
+            NtfyConnector c = connector(root(receiver), null, new NtfyConnector.Look("Dog", "{name} fed", "min", List.of("dog")));
+            Delivery d = c.alert(new Alerting.Alert("A tap failed checking", "It may be a\ncopied tag.", "high",
+                    List.of("warning")), Duration.ofSeconds(5));
+            assertEquals(Delivery.Status.DELIVERED, d.status());
+            assertEquals("{\"topic\":\"" + TOPIC + "\",\"title\":\"A tap failed checking\",\"message\":\"It may be acopied tag.\","
+                    + "\"priority\":4,\"tags\":[\"warning\"]}", receiver.next(1000).body());
+        }
+    }
+
+    @Test
     void sendsTokenAndLook() throws Exception {
         Secret token = NtfyConnector.parseToken("phone", "tk_AgQdq7mVBoFD37zQVN29RhuMzNIz2");
         NtfyConnector.Look look = new NtfyConnector.Look("{name}", "Fed by {phone} at {time} ({knot})", "high",

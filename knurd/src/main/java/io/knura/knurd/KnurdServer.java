@@ -58,6 +58,7 @@ public final class KnurdServer implements AutoCloseable {
     private volatile Metrics metrics;
     private volatile TapKeys tapKeys;
     private volatile TapGate gate = (uid, tapper) -> true;
+    private volatile Alerts alerts;
 
     /** Decides whether a genuine, new tap may run its tag's actions, given who signed it. */
     @FunctionalInterface
@@ -126,6 +127,11 @@ public final class KnurdServer implements AutoCloseable {
     /** Also keeps each tap's result in {@code taps}, for the admin API. Call before {@link #start}. */
     void recordTapsTo(RecentTaps taps) {
         this.recentTaps = taps;
+    }
+
+    /** Also tells {@code alerts} about each tap, for security alerts. Call before {@link #start}. */
+    void alertsTo(Alerts alerts) {
+        this.alerts = alerts;
     }
 
     /** Also counts each tap for the Prometheus page. Call before {@link #start}. */
@@ -262,6 +268,10 @@ public final class KnurdServer implements AutoCloseable {
         RecentTaps taps = recentTaps;
         if (taps != null) {
             taps.add(result, actionsStarted, tapper);
+        }
+        Alerts a = alerts;
+        if (a != null) {
+            a.tap(result);
         }
         if (html) {
             sendHtml(exchange, result.status().httpStatus(), TapPage.render(result, actionsStarted,

@@ -299,6 +299,16 @@ and how many actions started. Only the result is kept, never the tap link. It su
 but like the other `.log` files it isn't put in backups. Without the admin API only the last 200
 taps are kept, in memory.
 
+### Security alerts
+
+`GET /v1/settings` has `"alerts":{"connector":"phone-alerts","events":["rejected","replayed","restarted","backup"]}`
+(`connector` is null when they're off). `PUT /v1/settings` changes them with `"alertsConnector"` (an ntfy
+connector's name, or `""` for off; anything else is a 400) and `"alertsEvents"` (`"rejected,backup"`,
+or `"none"`), saved as `alerts.connector` and `alerts.events` in `knurd.properties` and used at once.
+`POST /v1/alerts/test` sends a made-up alert to the alerts connector, or to `{"connector":"<id>"}`, and
+answers like a connector test: `{"id":"phone-alerts","result":"delivered","detail":"HTTP 200"}`.
+Removing the connector alerts go to answers 409. See [ntfy.md](ntfy.md#security-and-health-alerts).
+
 ### Connections
 
 | Request | Body | What it does |
