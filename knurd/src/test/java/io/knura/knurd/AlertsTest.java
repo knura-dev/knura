@@ -77,6 +77,36 @@ class AlertsTest {
     }
 
     @Test
+    void aHeldBackAlertSaysSoInTheLogWithoutTheUid() {
+        List<String> lines = new ArrayList<>();
+        java.util.logging.Logger log = java.util.logging.Logger.getLogger("knurd");
+        java.util.logging.Handler h = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord r) {
+                lines.add(r.getMessage());
+            }
+
+            @Override
+            public void flush() { }
+
+            @Override
+            public void close() { }
+        };
+        log.addHandler(h);
+        try {
+            alerts.use(new Alerts.Settings("phone-alerts", EnumSet.allOf(Alerts.Event.class)));
+            alerts.tap(new TapResult(TapResult.Status.REPLAY, UID, 5, null));
+            clock.advance(Duration.ofMinutes(2));
+            alerts.tap(new TapResult(TapResult.Status.REPLAY, UID, 5, null));
+            String held = lines.stream().filter(l -> l.startsWith("held back")).findFirst().orElseThrow();
+            assertTrue(held.contains("replayed alert") && held.contains("next one can go at"), held);
+            assertFalse(held.contains(UID), held);
+        } finally {
+            log.removeHandler(h);
+        }
+    }
+
+    @Test
     void onlyTheChosenEvents() {
         alerts.use(new Alerts.Settings("phone-alerts", EnumSet.of(Alerts.Event.RESTARTED)));
         alerts.tap(TapResult.failed(TapResult.Status.REJECTED, "x"));

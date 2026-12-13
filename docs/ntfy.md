@@ -115,7 +115,9 @@ alerts.events=rejected,replayed,restarted,backup
 ```
 
 Leave `alerts.events` out for all four. To stop someone flooding your phone with bad links, knurd
-sends at most one alert per kind (and tag) every 10 minutes, and 20 an hour in all. Like tap
+sends at most one alert per kind (and tag) every 10 minutes, and 20 an hour in all. An alert
+held back by that limit shows in the log ("held back a rejected alert ... next one can go at
+9:14 PM"), so a quiet phone isn't a mystery. Like tap
 alerts, they never carry a tag's UID, tap number or link, and they use their own title, priority
 and icon, not the connector's look. While alerts go to a phone alert, it can't be removed; turn
 alerts off or pick another first.

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Security alerts held back by the spam limit (one per kind every 10 minutes, 20 an hour) now say so
+  in the log, with when the next one can go.
 - Dashboard: "Mark all read" in Notifications now clears the bell. Read stopped taps leave the list, and
   problems that still need fixing stay listed without lighting the bell again until something new comes up.
 
