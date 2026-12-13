@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Dashboard: "Mark all read" in Notifications now clears the bell. Read stopped taps leave the list, and
+  problems that still need fixing stay listed without lighting the bell again until something new comes up.
+
 ## 0.8.0 (2026-12-13)
 
 Phone alerts with [ntfy](https://ntfy.sh): a tap can buzz your phone, and knurd can warn you when

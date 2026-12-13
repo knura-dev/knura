@@ -346,15 +346,26 @@ function save(name, text, type) {
 }
 
 // ---------- notifications ----------
-// What needs a look, plus taps that were stopped in the last week. "Mark all read" is kept on this browser.
+// What needs a look, plus taps that were stopped in the last week. "Mark all read" is kept on this browser:
+// read stopped taps leave the list, and problems that were already listed stop lighting the bell
+// (they stay listed until they are fixed, and light it again if they come back).
 const readAt = () => +(store.get('readAt') || 0);
-const stoppedRecent = () => S.taps.filter(e => !good(e) && t0(e) > Date.now() - 7 * D).slice(0, 6);
-const unread = () => needs().length + stoppedRecent().filter(e => t0(e) > readAt()).length;
+// Numbers are left out so "Your backup is 31 days old" is the same problem the next day.
+const noteKey = c => String(c.t).replace(/\d+/g, '#');
+const readNeeds = () => { try { const v = JSON.parse(store.get('readNeeds') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+const stoppedRecent = () => S.taps.filter(e => !good(e) && t0(e) > Date.now() - 7 * D && t0(e) > readAt()).slice(0, 6);
+const newNeeds = () => { const r = readNeeds(); return needs().filter(c => !r.includes(noteKey(c))); };
+const unread = () => newNeeds().length + stoppedRecent().length;
+function markAllRead() {
+  store.set('readAt', String(Date.now()));
+  const n = needs().map(noteKey);
+  store.set('readNeeds', n.length ? JSON.stringify(n) : null);
+}
 function notesPop(btn) {
-  const n = needs(), st = stoppedRecent();
-  popover(btn, `<div class="ph"><h2>Notifications</h2>${st.length ? '<button class="btn sm ghost r" data-act="read-all">Mark all read</button>' : ''}</div>
-    ${n.map(c => `<a class="note" href="${c.fix && /^#/.test(c.fix[0]) ? c.fix[0] : '#home'}" data-close><i class="dot ${c.tone}"></i><div><p style="font-weight:500">${esc(c.t)}</p><small>${esc(c.s)}</small></div></a>`).join('')}
-    ${st.map(e => `<button class="note" style="border:0;background:none;text-align:left;border-top:1px solid var(--line)" data-tap="${S.taps.indexOf(e)}"><i class="dot ${resultOf(e.status)[0]}"></i><div><p style="${t0(e) > readAt() ? 'font-weight:500' : ''}">${esc(resultOf(e.status)[1])} on ${esc(tagName(tagByUid(e.uid) || (e.uid ? { uid: e.uid } : null)))}</p><small>${esc(when(e.time))}</small></div></button>`).join('')}
+  const n = needs(), st = stoppedRecent(), r = readNeeds();
+  popover(btn, `<div class="ph"><h2>Notifications</h2>${unread() ? '<button class="btn sm ghost r" data-act="read-all">Mark all read</button>' : ''}</div>
+    ${n.map(c => `<a class="note" href="${c.fix && /^#/.test(c.fix[0]) ? c.fix[0] : '#home'}" data-close><i class="dot ${c.tone}"></i><div><p style="${r.includes(noteKey(c)) ? '' : 'font-weight:500'}">${esc(c.t)}</p><small>${esc(c.s)}${r.includes(noteKey(c)) ? ' · Stays here until it’s fixed' : ''}</small></div></a>`).join('')}
+    ${st.map(e => `<button class="note" style="border:0;background:none;text-align:left;border-top:1px solid var(--line)" data-tap="${S.taps.indexOf(e)}"><i class="dot ${resultOf(e.status)[0]}"></i><div><p style="font-weight:500">${esc(resultOf(e.status)[1])} on ${esc(tagName(tagByUid(e.uid) || (e.uid ? { uid: e.uid } : null)))}</p><small>${esc(when(e.time))}</small></div></button>`).join('')}
     ${n.length || st.length ? '' : '<div class="empty">You’re all caught up.</div>'}`);
 }
 
@@ -1070,7 +1081,7 @@ async function act(what, b) {
     case 'drawer': S.drawer = !S.drawer; return render();
     case 'cmd': return cmdPalette();
     case 'notes': return b ? notesPop(b) : undefined;
-    case 'read-all': store.set('readAt', String(Date.now())); closeLayer(); return render();
+    case 'read-all': markAllRead(); closeLayer(); toast('All caught up'); return render();
     case 'eye': { const i = $(b.dataset.for), show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.innerHTML = ico(show ? 'eyeoff' : 'eye'); b.setAttribute('aria-label', show ? 'Hide password' : 'Show password'); return; }
     case 'theme': setTheme(curTheme() === 'dark' ? 'light' : 'dark'); return render();
     case 'mode': { const m = ['dark', 'light', 'system'].find(x => x === b.dataset.mode); if (m) setTheme(m); return render(); }
