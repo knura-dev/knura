@@ -153,6 +153,59 @@ final class HomeSettings {
         io.knura.core.log.Logs.setLevel(level);
     }
 
+    // ---- security and health alerts ----
+
+    private volatile Alerts alerts;
+
+    /** Puts the saved alert settings into use in {@code a}, and keeps it up to date with changes. */
+    void alertsTo(Alerts a) throws IOException {
+        this.alerts = a;
+        a.use(alertSettings());
+    }
+
+    /** {@code alerts.connector} and {@code alerts.events} as saved now. */
+    synchronized Alerts.Settings alertSettings() throws IOException {
+        return Alerts.Settings.from(load(knurdFile));
+    }
+
+    /**
+     * Saves where knurd's security and health alerts go and which events send one, and uses them at
+     * once. {@code connector} is an ntfy connector's name, or empty to turn alerts off; either
+     * argument may be null to leave it as it is.
+     */
+    synchronized Alerts.Settings setAlerts(String connector, String events) throws IOException {
+        Alerts.Settings now = alertSettings();
+        String text = read(knurdFile);
+        if (connector != null) {
+            String c = connector.trim();
+            if (!c.isEmpty() && connections().stream().noneMatch(x -> x.type().equals("ntfy") && x.id().equals(c))) {
+                throw new IllegalArgumentException("alertsConnector: add a phone alert (ntfy) named " + c + " first");
+            }
+            text = c.isEmpty() ? PropertiesText.remove(text, Alerts.CONNECTOR_SETTING)
+                    : PropertiesText.set(text, Alerts.CONNECTOR_SETTING, c);
+        }
+        if (events != null) {
+            Alerts.Settings parsed = new Alerts.Settings(now.connector(), Alerts.Settings.events(events));
+            text = PropertiesText.set(text, Alerts.EVENTS_SETTING, parsed.eventsText());
+        }
+        rewrite(knurdFile, text);
+        Alerts.Settings next = alertSettings();
+        Alerts a = alerts;
+        if (a != null) {
+            a.use(next);
+        }
+        return next;
+    }
+
+    /** Sends a made-up alert through {@code connector} now, for "Send a test alert". */
+    io.knura.knurgn.Delivery testAlert(String connector) {
+        Alerts a = alerts;
+        if (a == null) {
+            throw new NotFound("alerts aren't set up in this knurd");
+        }
+        return a.test(connector);
+    }
+
     // ---- the address phones use ----
 
     /** public.url as saved now; knurd itself keeps using the one it started with until a restart. */
@@ -488,6 +541,9 @@ final class HomeSettings {
             if (e.getValue().contains(id)) {
                 throw new InUse("tag " + e.getKey() + " still uses " + id + "; take it off that tag first");
             }
+        }
+        if (id.equals(alertSettings().connector())) {
+            throw new InUse("security alerts go to " + id + "; turn them off or pick another in Settings first");
         }
         Properties rules = load(actionsFile);
         Path secretsFile = secretsFile(rules);

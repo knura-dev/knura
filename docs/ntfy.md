@@ -94,6 +94,32 @@ Title and message can use:
 One connector can serve many tags, since `{name}` tells them apart. For different wording on
 different tags, add a second connector (`ntfy.dog.url=...` with its own topic line).
 
+## Security and health alerts
+
+knurd can also use a phone alert to tell you when something looks wrong, separate from what your
+tags do:
+
+| Event | Alert | Setting |
+| --- | --- | --- |
+| A tap fails checking | "A tap failed checking": wrong key, so it may be a copied or fake tag (high priority) | `rejected` |
+| An old tap link is opened again | "An old tap link was opened again", naming the tag. Usually a phone reopening an old tab. Nothing ran. | `replayed` |
+| knurd starts | "Knura started", so you notice a crash or a reboot | `restarted` |
+| The master key has no backup | "Your master key has no backup", at start-up and once a week until there is one | `backup` |
+
+Turn them on in the dashboard under **Settings → Security alerts**: pick the phone alert to send
+them to, switch each kind on or off, and press **Send a test**. Or in `knurd.properties`:
+
+```properties
+alerts.connector=phone-alerts
+alerts.events=rejected,replayed,restarted,backup
+```
+
+Leave `alerts.events` out for all four. To stop someone flooding your phone with bad links, knurd
+sends at most one alert per kind (and tag) every 10 minutes, and 20 an hour in all. Like tap
+alerts, they never carry a tag's UID, tap number or link, and they use their own title, priority
+and icon, not the connector's look. While alerts go to a phone alert, it can't be removed; turn
+alerts off or pick another first.
+
 ## Your own ntfy server
 
 Use its address instead of ntfy.sh, with no topic in it:

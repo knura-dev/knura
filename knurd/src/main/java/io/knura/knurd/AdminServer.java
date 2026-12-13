@@ -835,7 +835,7 @@ final class AdminServer implements AutoCloseable {
 
     /** Whether a path belongs to the setup page's requests. */
     static boolean isManagePath(String path) {
-        return path.equals(SESSION) || path.equals(PASSWORD) || path.equals("/v1/settings") || path.equals("/v1/settings/other-devices")
+        return path.equals(SESSION) || path.equals(PASSWORD) || path.equals("/v1/settings") || path.equals("/v1/settings/other-devices") || path.equals("/v1/alerts/test")
                 || path.equals("/v1/actions/reload") || path.equals("/v1/connections") || path.equals("/v1/reach") || path.equals("/v1/logs") || path.equals("/v1/tailscale") || path.equals("/v1/tailscale/funnel")
                 || path.equals("/v1/phones/pair") || path.startsWith("/v1/phones/")
                 || path.startsWith("/v1/backup/")
@@ -1025,10 +1025,29 @@ final class AdminServer implements AutoCloseable {
                 }
                 return only("GET", method, exchange, () -> new Answer(200, otherDevicesJson(m), null));
             }
+            if (path.equals("/v1/alerts/test")) {
+                return only("POST", method, exchange, () -> {
+                    String connector = m.settings().alertSettings().connector();
+                    String id = f.containsKey("connector") ? text(f, "connector") : connector;
+                    if (id == null) {
+                        throw new IllegalArgumentException("connector is missing, and security alerts are off");
+                    }
+                    HomeSettings.id(id);
+                    io.knura.knurgn.Delivery d = m.settings().testAlert(id);
+                    String result = d.status().name().toLowerCase(Locale.ROOT);
+                    return new Answer(200, "{\"id\":" + Json.quote(id) + ",\"result\":" + Json.quote(result) + ",\"detail\":"
+                            + Json.quote(d.detail()) + "}", "test alert to " + id + ": " + result);
+                });
+            }
             if (path.equals("/v1/settings")) {
                 if ("PUT".equals(method)) {
-                    if (!f.containsKey("name") && !f.containsKey("publicUrl") && !f.containsKey("logLevel")) {
-                        throw new IllegalArgumentException("name, publicUrl or logLevel is missing");
+                    if (!f.containsKey("name") && !f.containsKey("publicUrl") && !f.containsKey("logLevel")
+                            && !f.containsKey("alertsConnector") && !f.containsKey("alertsEvents")) {
+                        throw new IllegalArgumentException("name, publicUrl, logLevel or alerts settings are missing");
+                    }
+                    if (f.containsKey("alertsConnector") || f.containsKey("alertsEvents")) {
+                        m.settings().setAlerts(f.containsKey("alertsConnector") ? text(f, "alertsConnector") : null,
+                                f.containsKey("alertsEvents") ? text(f, "alertsEvents") : null);
                     }
                     if (f.containsKey("logLevel")) {
                         m.settings().setLogLevel(text(f, "logLevel"));
@@ -1040,7 +1059,8 @@ final class AdminServer implements AutoCloseable {
                         m.settings().setName(text(f, "name"));
                     }
                     return new Answer(200, settingsJson(), f.containsKey("publicUrl") ? "changed public.url"
-                            : f.containsKey("logLevel") ? "changed log.level to " + text(f, "logLevel") : "changed name");
+                            : f.containsKey("logLevel") ? "changed log.level to " + text(f, "logLevel")
+                            : f.containsKey("name") ? "changed name" : "changed security alerts");
                 }
                 return only("GET", method, exchange, () -> new Answer(200, settingsJson(), null));
             }
@@ -1287,7 +1307,14 @@ final class AdminServer implements AutoCloseable {
                 + ",\"logLevel\":" + Json.quote(levelName(m.settings().logSettings().level()))
                 + ",\"folder\":" + Json.quote(m.settings().folder().toString())
                 + ",\"codeClone\":" + Json.quote(clone == null ? null : clone.toString())
+                + ",\"alerts\":" + alertsJson(m.settings().alertSettings())
                 + "}";
+    }
+
+    private static String alertsJson(Alerts.Settings a) {
+        List<String> events = new java.util.ArrayList<>();
+        a.events().forEach(e -> events.add(e.setting));
+        return "{\"connector\":" + Json.quote(a.connector()) + ",\"events\":" + jsonList(events) + "}";
     }
 
     /**

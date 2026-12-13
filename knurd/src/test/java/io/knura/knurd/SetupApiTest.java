@@ -53,6 +53,7 @@ class SetupApiTest {
     private AdminServer admin;
     private LiveActions live;
     private HomeSettings settings;
+    private Alerts alerts;
     private HttpServer hook;
 
     @BeforeEach
@@ -67,6 +68,8 @@ class SetupApiTest {
         audit = new AuditLog(dir.resolve("audit.log"), clock);
         live = new LiveActions(null, Clock.systemUTC());
         settings = new HomeSettings(knurdFile, null, live, clock);
+        alerts = new Alerts(live::alert, settings::labelOf, () -> "Our house");
+        settings.alertsTo(alerts);
         NfcRelay nfc = new NfcRelay(TagKeys.derived(Hex.decode("00112233445566778899AABBCCDDEEFF"), Map.of()),
                 "https://desk.tail1234.ts.net/tap", Set.of("fold7"), Duration.ofSeconds(2));
         admin = new AdminServer("127.0.0.1", 0, null, new TokenStore(tokensFile), audit, new MemoryCounterStore(),
@@ -88,6 +91,7 @@ class SetupApiTest {
     void stop() throws IOException {
         admin.close();
         audit.close();
+        alerts.close();
         live.close();
         hook.stop(0);
     }
@@ -164,9 +168,9 @@ class SetupApiTest {
     @Test
     void nameIsSavedInKnurdPropertiesKeepingComments() throws Exception {
         String cookie = cookie(send("POST", "/v1/password", "{\"password\":\"lantern-orbit-42\"}", null));
-        assertEquals("{\"name\":null,\"passwordSet\":true,\"phones\":[],\"publicUrl\":null,\"logLevel\":\"info\",\"folder\":" + Json.quote(dir.toAbsolutePath().toString()) + ",\"codeClone\":null}", send("GET", "/v1/settings", null, cookie).body());
+        assertEquals("{\"name\":null,\"passwordSet\":true,\"phones\":[],\"publicUrl\":null,\"logLevel\":\"info\",\"folder\":" + Json.quote(dir.toAbsolutePath().toString()) + ",\"codeClone\":null,\"alerts\":{\"connector\":null,\"events\":[\"rejected\",\"replayed\",\"restarted\",\"backup\"]}}", send("GET", "/v1/settings", null, cookie).body());
         HttpResponse<String> r = send("PUT", "/v1/settings", "{\"name\":\"Our house\"}", cookie);
-        assertEquals("{\"name\":\"Our house\",\"passwordSet\":true,\"phones\":[],\"publicUrl\":null,\"logLevel\":\"info\",\"folder\":" + Json.quote(dir.toAbsolutePath().toString()) + ",\"codeClone\":null}", r.body());
+        assertEquals("{\"name\":\"Our house\",\"passwordSet\":true,\"phones\":[],\"publicUrl\":null,\"logLevel\":\"info\",\"folder\":" + Json.quote(dir.toAbsolutePath().toString()) + ",\"codeClone\":null,\"alerts\":{\"connector\":null,\"events\":[\"rejected\",\"replayed\",\"restarted\",\"backup\"]}}", r.body());
         String text = Files.readString(knurdFile);
         assertTrue(text.startsWith("# my settings\nmaster.key=00112233445566778899AABBCCDDEEFF\n"), text);
         assertTrue(text.contains("knura.name=Our house"), text);
@@ -350,7 +354,7 @@ class SetupApiTest {
     void settingsSayWhenTheFolderIsInsideACodeCheckout() throws Exception {
         String cookie = cookie(send("POST", "/v1/password", "{\"password\":\"lantern-orbit-42\"}", null));
         Files.createDirectory(dir.resolve(".git"));
-        assertTrue(send("GET", "/v1/settings", null, cookie).body().endsWith(",\"codeClone\":" + Json.quote(dir.toAbsolutePath().toString()) + "}"));
+        assertTrue(send("GET", "/v1/settings", null, cookie).body().contains(",\"codeClone\":" + Json.quote(dir.toAbsolutePath().toString()) + ","));
     }
 
     @Test
@@ -601,6 +605,37 @@ class SetupApiTest {
         assertFalse(Files.readString(dir.resolve(HomeSettings.DEFAULT_SECRETS_FILE)).contains("phone-alerts"));
         assertFalse(Files.readString(dir.resolve(HomeSettings.DEFAULT_ACTIONS_FILE)).contains("ntfy.phone-alerts"));
         assertFalse(Files.readString(dir.resolve("audit.log")).contains(topic), "never logged");
+    }
+
+    @Test
+    void securityAlertsGoToAPhoneAlertAndCanBeTested() throws Exception {
+        String cookie = cookie(send("POST", "/v1/password", "{\"password\":\"lantern-orbit-42\"}", null));
+        String server = "http://127.0.0.1:" + hook.getAddress().getPort();
+        HttpResponse<String> none = send("PUT", "/v1/settings", "{\"alertsConnector\":\"phone-alerts\"}", cookie);
+        assertEquals(400, none.statusCode(), "only an ntfy connector that exists: " + none.body());
+
+        send("PUT", "/v1/connections/ntfy/phone-alerts", "{\"url\":\"" + server + "\"}", cookie);
+        HttpResponse<String> on = send("PUT", "/v1/settings",
+                "{\"alertsConnector\":\"phone-alerts\",\"alertsEvents\":\"rejected,backup\"}", cookie);
+        assertEquals(200, on.statusCode(), on.body());
+        assertTrue(on.body().contains("\"alerts\":{\"connector\":\"phone-alerts\",\"events\":[\"rejected\",\"backup\"]}"), on.body());
+        String text = Files.readString(knurdFile);
+        assertTrue(text.contains("alerts.connector=phone-alerts") && text.contains("alerts.events=rejected,backup"), text);
+        assertEquals("phone-alerts", alerts.settings().connector(), "used at once");
+
+        HttpResponse<String> test = send("POST", "/v1/alerts/test", null, cookie);
+        assertTrue(test.body().contains("\"result\":\"delivered\""), test.body());
+        String body = received.poll(10, TimeUnit.SECONDS);
+        assertTrue(body != null && body.contains("security alerts work"), body);
+
+        assertEquals(409, send("DELETE", "/v1/connections/ntfy/phone-alerts", null, cookie).statusCode(),
+                "can't remove the connector alerts go to");
+        assertEquals(400, send("PUT", "/v1/settings", "{\"alertsEvents\":\"rejected,unlocked\"}", cookie).statusCode());
+        HttpResponse<String> off = send("PUT", "/v1/settings", "{\"alertsConnector\":\"\"}", cookie);
+        assertTrue(off.body().contains("\"connector\":null"), off.body());
+        assertFalse(Files.readString(knurdFile).contains("alerts.connector"));
+        assertEquals(400, send("POST", "/v1/alerts/test", null, cookie).statusCode(), "off, and no connector named");
+        assertEquals(200, send("DELETE", "/v1/connections/ntfy/phone-alerts", null, cookie).statusCode());
     }
 
     @Test

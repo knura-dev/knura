@@ -9,6 +9,13 @@
   priority and emoji tags; `{name}`, `{knot}`, `{time}` and `{phone}` are filled in. Alerts never
   carry the tag's UID, counter or a tap link, and never have action buttons. Without a token the
   topic must be at least 16 characters. See [docs/ntfy.md](docs/ntfy.md).
+- **Security and health alerts to your phone**: knurd can send its own alerts through a phone
+  alert (ntfy) connector when a tap fails checking, an old tap link is opened again, knurd starts,
+  or the master key has no backup (once a week until there is one). Turn them on in the
+  dashboard's **Settings → Security alerts**, with a switch per kind and **Send a test**, or with
+  `alerts.connector` and `alerts.events` in `knurd.properties`. They are rate limited (one per
+  kind and tag every 10 minutes, 20 an hour) and never carry a tag's UID, tap number or link. See
+  [docs/ntfy.md](docs/ntfy.md#security-and-health-alerts).
 - **Phone alerts on the dashboard and setup pages**: the self-hosted dashboard's **Add an
   action** now has **Phone alert**. It fills in ntfy.sh, makes a long random topic, shows a QR code
   to subscribe in the ntfy app, and has a live preview of the alert while you pick its title,

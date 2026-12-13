@@ -69,6 +69,12 @@ final class LiveActions implements KnurdServer.TapListener, AutoCloseable {
         return k == null ? null : k.tryConnector(id, uid, labels.apply(uid));
     }
 
+    /** Sends one of knurd's own alerts through connector {@code id}; null when there is no such connector. */
+    Delivery alert(String id, io.knura.knurgn.Alerting.Alert alert) {
+        Knurgn k = current.get();
+        return k == null ? null : k.alert(id, alert);
+    }
+
     /** Where to find the name the owner gave each tag, sent along with each tap. */
     void labels(Function<String, String> labels) {
         this.labels = labels;

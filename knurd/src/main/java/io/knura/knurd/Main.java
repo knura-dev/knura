@@ -85,6 +85,21 @@ public final class Main {
                 : new RecentTaps(Clock.systemUTC(), configFile.toAbsolutePath().getParent().resolve(RecentTaps.FILE));
         server.recordTapsTo(recentTaps);
         server.gateTapsWith(settings::allows);
+        Alerts alerts = new Alerts(listener::alert, settings::labelOf, () -> {
+            try {
+                return settings.name();
+            } catch (IOException e) {
+                return null;
+            }
+        });
+        try {
+            settings.alertsTo(alerts);
+        } catch (IllegalArgumentException e) {
+            System.err.println("knurd: bad alert settings in " + configFile + ": " + e.getMessage());
+            System.exit(1);
+            return;
+        }
+        server.alertsTo(alerts);
         MetricsServer metricsServer = null;
         if (config.metrics() != null) {
             Metrics metrics = new Metrics();
@@ -146,6 +161,10 @@ public final class Main {
             LOG.log(Level.WARNING, "master.key has no backup yet, and every tag set up with it depends on it."
                     + " Run 'knurctl backup create' or 'knurctl backup sheet' in " + configFile.toAbsolutePath().getParent());
         }
+        alerts.started(backup == null ? null : () -> !backup.get().any());
+        if (alerts.settings().connector() != null) {
+            info("Security alerts go to %s (%s)", alerts.settings().connector(), alerts.settings().eventsText());
+        }
         Path clone = io.knura.core.backup.SettingsFolder.codeClone(configFile.toAbsolutePath().getParent());
         if (clone != null) {
             LOG.log(Level.WARNING, "the settings folder " + configFile.toAbsolutePath().getParent() + " is inside the code folder "
@@ -167,6 +186,7 @@ public final class Main {
                 metricsListener.close();
             }
             server.close();
+            alerts.close();
             actions.close();
         }));
     }

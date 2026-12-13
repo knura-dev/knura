@@ -552,7 +552,7 @@ function vActions() {
   ${bad.length ? `<div class="callout bad"><span class="ti" style="color:var(--bad)">${ico('warn')}</span><div><b>${esc(bad.map(c => c.id).join(', '))} ${bad.length === 1 ? 'isn’t' : 'aren’t'} answering</b><p>${esc(connState(bad[0])[2])}. Check it’s on and its address hasn’t changed, then send a test.</p></div><button class="btn sm r2" data-act="log-for" data-i="${S.conns.indexOf(bad[0])}">See it in the log</button></div>` : ''}
   <section class="panel">${S.conns.length ? `<div class="tw"><table><thead><tr><th>Action</th><th class="hide-md">Address</th><th class="hide-sm">Used by</th><th>Status</th><th></th></tr></thead><tbody>${S.conns.map((c, i) => {
     const [k, ic] = kindOf(c), u = used(c), [tone, word, sub] = connState(c);
-    return `<tr><td><div class="tn"><span class="ti">${ico(ic, 14)}</span><span><span class="mono" style="font-size:13px;display:block">${esc(c.id)}</span><small class="muted s12" style="font-weight:400">${k}</small></span></div></td><td class="mono muted hide-md">${esc(c.type === 'ntfy' ? bare(c.url) : c.url || '')}</td><td class="soft hide-sm wrap">${u.length ? esc(u.join(', ')) : '<span class="muted">No tags yet</span>'}</td>
+    return `<tr><td><div class="tn"><span class="ti">${ico(ic, 14)}</span><span><span class="mono" style="font-size:13px;display:block">${esc(c.id)}</span><small class="muted s12" style="font-weight:400">${k}${S.settings && S.settings.alerts && S.settings.alerts.connector === c.id ? ' · also security alerts' : ''}</small></span></div></td><td class="mono muted hide-md">${esc(c.type === 'ntfy' ? bare(c.url) : c.url || '')}</td><td class="soft hide-sm wrap">${u.length ? esc(u.join(', ')) : '<span class="muted">No tags yet</span>'}</td>
       <td class="wrap" style="min-width:150px"><span class="st ${tone === 'bad' ? 'bad' : ''}"><i class="dot ${tone}"></i>${word}</span><small class="muted s12" style="display:block">${esc(sub)}</small></td>
       <td class="r"><button class="btn sm${tone === 'bad' ? '' : ' ghost'}" data-conn="${i}" data-do="test">${ico('play', 12)}Test</button><button class="btn sm ghost" data-conn="${i}" data-do="edit">Edit</button><button class="ib" data-conn="${i}" data-do="remove" aria-label="Remove ${esc(c.id)}">${ico('trash', 15)}</button></td></tr>`;
   }).join('')}</tbody></table></div>`
@@ -913,6 +913,23 @@ function appearance() {
     <div class="looks h" role="group" aria-label="Holiday themes">${TH.HOLIDAYS.map(h => card(h.id, h.name, TH.windowText(h))).join('')}</div>
     <p class="foot-note">Picking a holiday keeps it on all year. With holiday themes by date on, the holiday of the day shows instead.</p></section>`;
 }
+// Security and health alerts: knurd's own alerts, sent through one of the phone alert (ntfy) actions.
+const ALERT_EVENTS = [['rejected', 'A tap fails checking', 'Wrong key, so it may be a copied or fake tag'], ['replayed', 'An old tap link is opened again', 'Often a phone reopening an old tab, sometimes a copied link'],
+  ['restarted', 'Knura starts', 'So you notice a crash or a reboot'], ['backup', 'The master key has no backup', 'Once a week until there is one']];
+function alertsPanel() {
+  const nt = S.conns.filter(c => c.type === 'ntfy'), a = (S.settings && S.settings.alerts) || { connector: null, events: [] };
+  const to = nt.find(c => c.id === a.connector) ? a.connector : '';
+  return `<section class="panel"><div class="ph"><h2>Security alerts</h2><span class="muted s12 r">Sent to your phone with ntfy</span></div>
+    ${nt.length ? `<div class="setrow"><span class="ti">${ico('bell', 14)}</span><span class="t"><b>Send alerts to</b><small>One of your phone alert actions</small></span><select class="in" id="alertto" aria-label="Send security alerts to"><option value="">Off</option>${nt.map(c => `<option value="${esc(c.id)}"${to === c.id ? ' selected' : ''}>${esc(c.id)}</option>`).join('')}</select></div>
+    ${to ? ALERT_EVENTS.map(([k, l, d]) => `<div class="setrow"><span class="t"><b style="font-weight:400">${l}</b><small>${d}</small></span><button class="sw" role="switch" aria-checked="${(a.events || []).includes(k)}" aria-label="${l}" data-act="alert-ev" data-ev="${k}"></button></div>`).join('')
+      + `<div class="setrow"><span class="t"><small>At most one alert per kind (and tag) every 10 minutes, and 20 an hour, so nobody can flood your phone with bad links. Alerts never include a tag’s ID or tap links.</small></span><button class="btn sm" data-act="test-alert">${ico('play', 12)}Send a test</button></div>` : ''}`
+    : `<div class="setrow"><span class="ti">${ico('bell', 14)}</span><span class="t"><b>Get a buzz when something looks wrong</b><small>Add a phone alert action first, then choose it here</small></span><button class="btn sm" data-act="add-ntfy">${ico('plus', 14)}Add a phone alert</button></div>`}</section>`;
+}
+async function putAlerts(body, done) {
+  const r = await api('PUT', '/v1/settings', body);
+  if (!r.ok) { toast(why(r)); return render(); }
+  S.settings = r.json; render(); toast(done);
+}
 function vConfig() {
   const st = S.status || {}, set = S.settings || {}, addr = (S.reach && S.reach.publicUrl) || st.publicUrl;
   const body = `${head('Settings', 'For Knura on <span class="mono">' + esc(location.host) + '</span>')}
@@ -924,6 +941,7 @@ function vConfig() {
     <div class="setrow"><span class="ti">${ico('globe', 14)}</span><span class="t"><b>Public address</b><small>${addr ? '<span class="mono">' + esc(bare(addr)) + '</span>' : 'Not set, so phones can’t reach this computer yet'}</small></span><button class="btn sm" data-act="change-url">Change</button></div>
     <div class="setrow"><span class="ti">${ico('nfc', 14)}</span><span class="t"><b>tap.knura.io forwarding</b><small>${st.resolverOwner ? 'Tags with the tap.knura.io link reach you here' : 'Not used'}</small></span>${st.resolverOwner ? '<span class="st"><i class="dot ok"></i>Forwarding</span>' : ''}</div>
     ${lanRows()}</section>
+  ${alertsPanel()}
   <section class="panel"><div class="ph"><h2>Sign-in</h2></div>
     <div class="setrow"><span class="ti">${ico('lock', 14)}</span><span class="t"><b>Page password</b><small>For this dashboard and the setup page</small></span><button class="btn sm" data-act="change-pw">Change</button></div>
     <div class="setrow"><span class="ti">${ico('token', 14)}</span><span class="t"><b>Access tokens</b><small>${S.tokens ? (S.tokens.length ? 'For knurctl and paired phones: ' + S.tokens.map(t => '<span class="mono">' + esc(t) + '</span>').join(', ') : 'No tokens yet') : 'Tokens let knurctl and the Knura app in'}</small></span><span class="muted s12">Add with <span class="mono">knurctl admin token add</span></span></div></section>
@@ -1068,6 +1086,19 @@ async function act(what, b) {
     case 'recheck': S.reach = null; render(); await Promise.all([loadAll(), loadReach()]); render(); return toast('Checked again just now');
     case 'add-tag': return addTagModal();
     case 'add-conn': return addConnModal();
+    case 'add-ntfy': { editing = null; const box = dialog('', { wide: true }); box.innerHTML = connForm('ntfy'); const i = box.querySelector('#cn'); i && i.focus(); return; }
+    case 'alert-ev': {
+      const k = ALERT_EVENTS.map(x => x[0]).find(x => x === b.dataset.ev); if (!k) return;
+      const cur = ((S.settings && S.settings.alerts) || {}).events || [], on = !cur.includes(k);
+      const next = ALERT_EVENTS.map(x => x[0]).filter(x => x === k ? on : cur.includes(x));
+      return putAlerts({ alertsEvents: next.length ? next.join(',') : 'none' }, (on ? 'Turned on: ' : 'Turned off: ') + ALERT_EVENTS.find(x => x[0] === k)[1]);
+    }
+    case 'test-alert': {
+      toast('Sending a test alert…');
+      const r = await api('POST', '/v1/alerts/test');
+      if (!r.ok) return toast(why(r));
+      return toast(r.json.result === 'delivered' ? 'Test alert sent. Did your phone buzz?' : 'It didn’t get through' + (r.json.detail ? ': ' + plain(r.json.detail) : ''));
+    }
     case 'clear-q': S.q = ''; return render();
     case 'more': S.showAll = true; return render();
     case 'pair-focus': { if (route() !== 'phones') { location.hash = '#phones'; return; } const i = $('pn'); if (i) { i.scrollIntoView({ block: 'center' }); i.focus(); } return; }
@@ -1190,6 +1221,10 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', async e => {
   const id = e.target.id, t = curTag();
   if (id === 'tt') { const tag = tagByUid(e.target.value); S.tapTag = tag ? tag.uid : 'all'; S.tapPage = 1; return render(); }
+  if (id === 'alertto') {
+    const c = S.conns.find(x => x.type === 'ntfy' && x.id === e.target.value);
+    return putAlerts({ alertsConnector: c ? c.id : '' }, c ? 'Security alerts go to ' + c.id : 'Security alerts are off');
+  }
   if (id === 'tagsort') { S.tagSort = ['last', 'taps', 'name'].find(x => x === e.target.value) || 'last'; return render(); }
   if (id === 'saved-pp') { S.ppSaved = e.target.checked; return render(); }
   if (e.target.name === 'who' && t) {

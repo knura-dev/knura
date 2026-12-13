@@ -135,6 +135,27 @@ public final class Knurgn implements AutoCloseable {
         return delivery;
     }
 
+    /**
+     * Sends {@code alert} through connector {@code id} once and waits for the answer. Returns null
+     * when there is no such connector, and a refusal when it can't send alerts (only ntfy can).
+     * Alerts aren't taps, so they don't count as the connector's latest action.
+     */
+    public Delivery alert(String id, Alerting.Alert alert) {
+        Connector connector = connectors.get(id);
+        if (connector == null) {
+            return null;
+        }
+        if (!(connector instanceof Alerting a)) {
+            return Delivery.refused(id + " is a " + connector.type() + " connector, which can't send alerts; use ntfy");
+        }
+        try {
+            return a.alert(alert, MAX_ATTEMPT);
+        } catch (RuntimeException e) {
+            LOG.log(Level.ERROR, "connector " + id + " failed unexpectedly", e);
+            return Delivery.refused("connector error");
+        }
+    }
+
     /** The ids of every connector in the config, sorted. */
     public Set<String> connectorIds() {
         return Collections.unmodifiableSet(connectors.navigableKeySet());
