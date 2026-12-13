@@ -33,7 +33,8 @@ public final class Receiver implements AutoCloseable {
                     "content-type", String.valueOf(h.getFirst("Content-Type")),
                     "webhook-id", String.valueOf(h.getFirst("webhook-id")),
                     "webhook-timestamp", String.valueOf(h.getFirst("webhook-timestamp")),
-                    "webhook-signature", String.valueOf(h.getFirst("webhook-signature"))), body));
+                    "webhook-signature", String.valueOf(h.getFirst("webhook-signature")),
+                    "authorization", String.valueOf(h.getFirst("Authorization"))), body));
             int status = statusForCall.applyAsInt(calls.incrementAndGet());
             if (status / 100 == 3) {
                 exchange.getResponseHeaders().set("Location", "http://127.0.0.1:1/elsewhere");

@@ -8,7 +8,7 @@ genuine tag, then trigger actions from it.
 | `knura-core` | Crypto and NTAG 424 DNA logic, JDK only | SDM tap verifier, per-tag keys, tag commands |
 | `knurctl` | Provisioning and management CLI | sets up NTAG 424 DNA tags over a PC/SC reader |
 | `knurd` | Verification daemon | HTTP tap endpoint with replay protection |
-| `knurgn` | Actions engine (knurgN) | signed webhooks and the Matter bridge connector |
+| `knurgn` | Actions engine (knurgN) | signed webhooks, Matter bridge, Home Assistant and ntfy connectors |
 | `knura-link` | Home link | runs knurgN at home for taps a hosted Knura account checked |
 | `knurgn-matter` | Matter bridge (Node.js, matter.js) | knots as contact sensors in Apple Home, Google Home, Alexa |
 | `knura-resolver` | tap.knura.io (Node.js, AWS Lambda) | forwards taps to the owner's knurd, so tags survive a move |
@@ -342,6 +342,10 @@ Rules:
 - The **Home Assistant** connector (`homeassistant.<id>.url`) starts a Home Assistant
   automation through its webhook trigger, with no login token. The webhook id goes in the
   secrets file. See [docs/home-assistant.md](docs/home-assistant.md).
+- The **ntfy** connector (`ntfy.<id>.url`) sends a push notification to your phone through
+  [ntfy](https://ntfy.sh), the free public server or your own, like "Pantry was tapped at
+  7:42 PM". The topic (and an access token, if the topic is locked) goes in the secrets file.
+  See [docs/ntfy.md](docs/ntfy.md).
 - With a **hosted Knura account** instead of your own knurd, the home link (`knura-link`) runs
   the same knurgN rules at home for the taps the account checked. It dials out, so no ports need
   opening. See [docs/home-link.md](docs/home-link.md).
@@ -355,8 +359,8 @@ Rules:
 - Secrets files are protected by file permissions only, not encrypted.
 - One knurd per set of tags: replay counters live in a local file.
 - The admin API can't change keys, tokens or `public.url`; use knurctl for those.
-- Connectors: signed webhooks, the Matter bridge and Home Assistant webhooks. MQTT and others are
-  planned.
+- Connectors: signed webhooks, the Matter bridge, Home Assistant webhooks and ntfy phone alerts.
+  MQTT and others are planned.
 - The tap MAC must cover an empty input (SDMMACInputOffset equal to SDMMACOffset).
 
 ## Who builds Knura
