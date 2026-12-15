@@ -56,10 +56,10 @@ android {
 
 dependencies {
     // Material components: the app bar, navigation bar, cards, buttons, chips, switches, sheets and dialogs.
-    implementation("com.google.android.material:material:1.12.0")
+    implementation("com.google.android.material:material:1.14.0")
     // Google's QR scanner: scans the pairing code without the app needing camera permission.
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation("junit:junit:4.13.2")
     // The real org.json for unit tests; Android's own is only stubs off the phone.
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260814")
 }
