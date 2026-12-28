@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.9.0 (2026-12-28)
+
+knura-core on Maven Central: Java projects can now add `io.knura:knura-core` with one line.
+
 - knura-core is set up to publish to Maven Central as `io.knura:knura-core`, from this release on
   ([Publishing knura-core](docs/publishing.md)).
 - Security alerts held back by the spam limit (one per kind every 10 minutes, 20 an hour) now say so
