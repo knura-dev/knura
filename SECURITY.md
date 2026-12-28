@@ -20,4 +20,15 @@ reachable, or make tap.knura.io send a phone somewhere its owner didn't register
 
 ## Supported versions
 
-Only the latest release gets security fixes while Knura is pre-1.0.
+| Version | Status | Security fixes until |
+| --- | --- | --- |
+| 1.0 (planned 22 Feb 2027) | Planned | At least 22 Feb 2028 |
+| 0.9.0 | Supported | 90 days after 1.0 ships |
+| 0.8.0 | Security fixes only | 28 Mar 2027 |
+| 0.7.0 and older | End of life | No longer supported |
+
+Until 1.0, the newest release gets every fix and the release before it gets security fixes for
+90 days after its replacement ships. From 1.0, Knura 1.x gets security fixes for at least
+12 months, always in the newest 1.x release, with no breaking changes until 2.0.
+
+The full chart is at https://docs.knura.io/reference/supported-versions.
