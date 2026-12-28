@@ -79,6 +79,38 @@ modules and where the keys live. To make a change, see [CONTRIBUTING.md](CONTRIB
 
 ## knura-core
 
+knura-core is on Maven Central, so you can check NTAG 424 DNA taps in your own Java 21+ project
+without running knurd. It has no dependencies.
+
+```kotlin
+// build.gradle.kts
+dependencies { implementation("io.knura:knura-core:0.9.0") }
+```
+
+```xml
+<!-- pom.xml -->
+<dependency>
+  <groupId>io.knura</groupId>
+  <artifactId>knura-core</artifactId>
+  <version>0.9.0</version>
+</dependency>
+```
+
+```java
+// NXP's AN12196 example tap, all-zero keys: prints 04DE5F1EACC040 61
+HexFormat hex = HexFormat.of();
+VerifiedTap tap = SdmVerifier.verifyEncrypted(
+        hex.parseHex("EF963FF7828658A599F3041510671E88"), // PICC data from the tap URL
+        new byte[0],                                      // bytes the MAC covers (often none)
+        hex.parseHex("94EED9EE65337086"),                 // CMAC from the tap URL
+        new byte[16], new byte[16]);                      // SDMMetaReadKey, SDMFileReadKey
+System.out.println(tap.uidHex() + " " + tap.readCounter());
+```
+
+See [docs.knura.io/reference/knura-core](https://docs.knura.io/reference/knura-core) for checking
+taps from tags with per-tag keys, and [Publishing knura-core](docs/publishing.md) for how releases
+reach Maven Central.
+
 `SdmVerifier` checks Secure Dynamic Messaging (SUN) taps:
 
 - `verifyEncrypted` decrypts the PICC data (UID + read counter) with SDMMetaReadKey and checks
