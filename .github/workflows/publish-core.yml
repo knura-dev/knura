@@ -1,0 +1,45 @@
+name: Publish knura-core
+
+# Run by hand after a GitHub release (Actions > Publish knura-core > Run workflow) to upload io.knura:knura-core to the
+# Maven Central Portal. The upload waits there until someone presses Publish at
+# central.sonatype.com > Deployments, because a version on Maven Central can never be changed or
+# removed. See docs/publishing.md for the one-time secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release to publish, without the v (its tag v<version> must exist, for example 0.9.0)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: maven-central
+    steps:
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$' || [[ "$VERSION" == *SNAPSHOT* ]]; then
+            echo "::error::'$VERSION' is not a release version like 0.8.0"; exit 1
+          fi
+      # Publishes exactly the code of the GitHub release v<version>, so the two always match.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: v${{ inputs.version }}
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+      - name: Test, sign and upload
+        env:
+          VERSION: ${{ inputs.version }}
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew :knura-core:check :knura-core:publishToMavenCentral -Pversion="$VERSION"
