@@ -4,12 +4,12 @@ plugins {
     `java-library`
     // FakeNtag424, a simulated tag, shared with the other modules' tests.
     `java-test-fixtures`
-    id("com.vanniktech.maven.publish") version "0.34.0"
+    id("com.vanniktech.maven.publish") version "0.37.0"
 }
 
 dependencies {
     // Test only: reads back the QR codes QrCode draws.
-    testImplementation("com.google.zxing:core:3.5.3")
+    testImplementation("com.google.zxing:core:3.6.0")
 }
 
 // The simulated tag is for Knura's own tests: keep it out of the published library.
