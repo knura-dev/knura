@@ -2,7 +2,7 @@
 
 Knura is built by one person, Zack, working with AI coding tools (mostly Claude). This page is
 open about what that means and how each change is checked, so you can judge the code for
-yourself.
+yourself. For the story behind it, see [How Knura came to be](about.md).
 
 ## How code gets written
 

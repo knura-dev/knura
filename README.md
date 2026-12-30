@@ -397,7 +397,8 @@ Rules:
 
 ## Who builds Knura
 
-Knura is built by one person, Zack, working with AI coding tools (mostly Claude). Every change
+Knura is built by one person, Zack, an IT guy rather than a developer, working with AI coding tools
+(mostly Claude). [How Knura came to be](docs/about.md) tells the story. Every change
 goes through a pull request, is reviewed by hand, runs 300+ automated tests in CI (the tag crypto
 against NXP's published examples), and is tried on real tags, readers and phones before release.
 In October 2026 it had a threat model and a security audit, with the fixes merged through normal
