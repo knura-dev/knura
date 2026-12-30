@@ -55,9 +55,6 @@ In October 2026 Knura had a full security pass:
    one-time pairing codes for knurd and the app, tap flood limits, resolver abuse limits,
    signed releases with checksums, a stable app signing key, pinned Actions and recovery docs.
    The changes are in the [changelog](../CHANGELOG.md) and the PR history.
-3. **Account hardening**: passkey sign-in on the GitHub account, `main` protected so every
-   change needs a pull request and can't be force-pushed, and secret scanning with push
-   protection so a commit holding a key is blocked.
 
 What is still open is listed under [Known limits](../README.md#known-limits). Found something?
 Please report it privately as described in [SECURITY.md](../SECURITY.md).
